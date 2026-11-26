@@ -1,0 +1,21 @@
+{
+  "name": "scrctl",
+  "version": "1.0.0",
+  "description": "Screen control tool built with Electron",
+  "main": "src/main.js",
+  "scripts": {
+    "dev": "env -u ELECTRON_RUN_AS_NODE NODE_ENV=development electron .",
+    "start": "env -u ELECTRON_RUN_AS_NODE electron .",
+    "postinstall": "node node_modules/electron/install.js"
+  },
+  "keywords": [
+    "electron",
+    "screen",
+    "control"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^35.0.0"
+  }
+}
