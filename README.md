@@ -33,8 +33,20 @@ npm run dist:win      # NSIS 安装程序 + zip (x64)
 npm run dist:linux    # AppImage + deb (x64)
 ```
 
+- 打包脚本固定 `--publish never`,electron-builder 本身不会上传,因此不需要 `GH_TOKEN`(CI 环境下也一样)。
 - 一般需要在对应系统上打对应平台的包(macOS 包只能在 macOS 上构建);仓库带有 GitHub Actions
-  (`.github/workflows/build.yml`),推送 `v*` 标签或手动触发即可在三个平台同时构建。
+  (`.github/workflows/build.yml`),可在三个平台同时构建。
+- 发布流程:先把 `package.json` 的版本号改好并提交,再推送同名 tag,CI 会自动构建三个平台并创建 Release、附上安装包:
+
+  ```bash
+  npm version 1.0.1 --no-git-tag-version   # 或手动改 package.json
+  git commit -am "release: v1.0.1"
+  git tag v1.0.1
+  git push origin master v1.0.1
+  ```
+
+  tag 与 `package.json` 版本不一致时 CI 会直接失败;带 `-` 的 tag(如 `v1.1.0-beta.1`)会标记为预发布。
+  手动触发(workflow_dispatch)只构建、上传 artifact,不创建 Release。
 - `scrcpy-server` 会作为额外资源放进安装包;`adb` 不随包分发,仍需用户本机已安装。
 - 默认使用 Electron 图标。要自定义,把 `icon.icns`(mac)、`icon.ico`(win)、`icon.png`(linux,512×512 以上)放到 `build/` 目录即可。
 - 未签名的 macOS / Windows 包首次打开会被系统拦截;需要正式分发时配置 `CSC_LINK` / `CSC_KEY_PASSWORD`(以及 macOS 公证)。

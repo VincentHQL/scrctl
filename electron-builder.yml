@@ -19,6 +19,10 @@ extraResources:
 
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 
+# 显式关闭发布:不上传到 GitHub Releases,避免 CI 环境下 electron-builder 隐式发布而要求 GH_TOKEN
+# 产物由 CI 的 upload-artifact 收集;要发布到 Releases 时再改为 github 配置并提供 GH_TOKEN
+publish: null
+
 mac:
   category: public.app-category.developer-tools
   target:

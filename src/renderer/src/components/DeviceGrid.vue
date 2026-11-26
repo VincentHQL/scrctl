@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import DeviceTile from './DeviceTile.vue'
-import { runBatchAction } from '@/services/actions'
+import { removeOfflineDevice, runBatchAction } from '@/services/actions'
 import { useFiltersStore } from '@/stores/filters'
 import { useSelectionStore } from '@/stores/selection'
 import { useTasksStore } from '@/stores/tasks'
@@ -110,13 +110,21 @@ function groupName(serial: string): string {
             >
               打开
             </button>
-            <button
-              v-else
-              class="rounded-md bg-red-500/80 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-600"
-              @click="runBatchAction('reconnect', [d.serial])"
-            >
-              重连
-            </button>
+            <span v-else class="inline-flex justify-end gap-1.5">
+              <button
+                class="rounded-md bg-red-500/80 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-600"
+                @click="runBatchAction('reconnect', [d.serial])"
+              >
+                重连
+              </button>
+              <button
+                v-if="d.state === 'offline'"
+                class="rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-red-500/80 hover:text-white"
+                @click="removeOfflineDevice(d.serial)"
+              >
+                删除
+              </button>
+            </span>
           </td>
         </tr>
       </tbody>

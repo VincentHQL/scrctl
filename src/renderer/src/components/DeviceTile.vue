@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { StreamEvent, StreamPacket } from '@shared/types'
 import { H264Decoder } from '@/services/h264'
-import { runBatchAction } from '@/services/actions'
+import { removeOfflineDevice, runBatchAction } from '@/services/actions'
 import { openStream, type StreamHandle } from '@/services/streams'
 import {
   MAX_STREAM_RETRIES,
@@ -180,6 +180,10 @@ function reconnect(): void {
   void runBatchAction('reconnect', [props.device.serial])
 }
 
+function deleteOffline(): void {
+  void removeOfflineDevice(props.device.serial)
+}
+
 function remove(): void {
   if (groups.groupOf(props.device.serial)) {
     groups.assign([props.device.serial], null)
@@ -276,12 +280,21 @@ function showInfo(): void {
         :class="device.state === 'abnormal' ? 'text-red-400' : 'text-slate-500'"
         >{{ device.state === 'abnormal' ? (device.rawState === 'unauthorized' ? '未授权' : '通讯异常') : '设备离线' }}</span
       >
-      <button
-        class="mt-4 rounded-full bg-red-500 px-4 py-1.5 text-[10px] font-bold text-white shadow-lg shadow-red-500/20 transition-colors hover:bg-red-600"
-        @click.stop="reconnect"
-      >
-        重连设备
-      </button>
+      <div class="mt-4 flex max-w-full flex-wrap items-center justify-center gap-2 px-2">
+        <button
+          class="rounded-full bg-red-500 px-4 py-1.5 text-[10px] font-bold text-white shadow-lg shadow-red-500/20 transition-colors hover:bg-red-600"
+          @click.stop="reconnect"
+        >
+          重连设备
+        </button>
+        <button
+          v-if="device.state === 'offline'"
+          class="rounded-full border border-white/15 bg-black/40 px-4 py-1.5 text-[10px] font-bold text-slate-200 transition-colors hover:border-red-500/40 hover:bg-red-500/80 hover:text-white"
+          @click.stop="deleteOffline"
+        >
+          删除设备
+        </button>
+      </div>
     </div>
 
     <!-- hover actions (plain translucent background: backdrop-blur on every tile is expensive) -->

@@ -1,5 +1,7 @@
 import type { BatchAction, BatchResult } from '@shared/types'
 import { useDevicesStore } from '@/stores/devices'
+import { useGroupsStore } from '@/stores/groups'
+import { useSelectionStore } from '@/stores/selection'
 import { useUiStore } from '@/stores/ui'
 
 const LABELS: Record<BatchAction, string> = {
@@ -80,4 +82,28 @@ export async function runBatchAction(
   } finally {
     off()
   }
+}
+
+/** Drops a remembered device that is not connected right now. */
+export async function removeOfflineDevice(serial: string): Promise<void> {
+  const ui = useUiStore()
+  const devices = useDevicesStore()
+  const device = devices.bySerial.get(serial)
+  if (!device || device.state !== 'offline') {
+    ui.notify('只能删除离线设备', 'error')
+    return
+  }
+  if (device.mock) {
+    ui.notify('演示数据不支持删除设备', 'error')
+    return
+  }
+  if (!(await ui.confirm('删除设备', `从列表中移除离线设备 ${device.number}?重新连接后会再次出现。`))) return
+  if (!devices.forget(serial)) {
+    ui.notify('设备仍在连接中,请先断开后再删除', 'error')
+    return
+  }
+  useGroupsStore().assign([serial], null)
+  const selection = useSelectionStore()
+  if (selection.has(serial)) selection.toggle(serial)
+  ui.notify(`已删除离线设备 ${device.number}`)
 }
