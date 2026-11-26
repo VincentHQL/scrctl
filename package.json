@@ -1,6 +1,6 @@
 {
   "name": "scrctl",
-  "version": "1.0.0",
+  "version": "0.0.1",
   "description": "Screen control tool built with Electron",
   "main": "out/main/index.js",
   "scripts": {
