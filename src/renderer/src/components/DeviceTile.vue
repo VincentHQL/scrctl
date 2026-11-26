@@ -1,0 +1,354 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { StreamEvent, StreamPacket } from '@shared/types'
+import { H264Decoder } from '@/services/h264'
+import { runBatchAction } from '@/services/actions'
+import { openStream, type StreamHandle } from '@/services/streams'
+import {
+  MAX_STREAM_RETRIES,
+  STREAM_RETRY_DELAY_MS,
+  THUMBNAIL_FPS,
+  THUMBNAIL_MAX_HEIGHT,
+  VIEWPORT_MARGIN
+} from '@/services/wall'
+import { useGroupsStore } from '@/stores/groups'
+import { useSelectionStore } from '@/stores/selection'
+import { useTasksStore } from '@/stores/tasks'
+import { useUiStore } from '@/stores/ui'
+import { useDevicesStore } from '@/stores/devices'
+import type { DeviceView } from '@/types'
+
+const props = defineProps<{ device: DeviceView; compact?: boolean }>()
+
+const selection = useSelectionStore()
+const tasks = useTasksStore()
+const ui = useUiStore()
+const groups = useGroupsStore()
+const devices = useDevicesStore()
+
+const root = ref<HTMLElement | null>(null)
+const canvas = ref<HTMLCanvasElement | null>(null)
+const hasFrame = ref(false)
+const failure = ref('')
+
+const selected = computed(() => selection.has(props.device.serial))
+const online = computed(() => props.device.state === 'online')
+const task = computed(() => tasks.taskOf(props.device.serial))
+const wantsStream = computed(() => online.value && !props.device.mock)
+
+const wifi = computed(() => props.device.connection === 'wifi')
+const connectionLabel = computed(() => (wifi.value ? 'Wi-Fi' : 'USB'))
+const connectionIcon = computed(() => (wifi.value ? 'wifi' : 'usb'))
+const versionLabel = computed(() => (props.device.androidVersion ? `Android ${props.device.androidVersion}` : ''))
+
+// --- stream / decode lifecycle -------------------------------------------------------------
+let handle: StreamHandle | null = null
+let decoder: H264Decoder | null = null
+let onScreen = false
+let pageVisible = !document.hidden
+let sentVisible = true
+let lastDraw = 0
+let retries = 0
+let retryTimer: ReturnType<typeof setTimeout> | null = null
+let observer: IntersectionObserver | null = null
+
+function draw(frame: VideoFrame): void {
+  const now = performance.now()
+  // thumbnails repaint at a low rate; every other decoded frame is dropped right away
+  if (now - lastDraw < 1000 / THUMBNAIL_FPS || !canvas.value) {
+    frame.close()
+    return
+  }
+  lastDraw = now
+  const scale = Math.min(1, THUMBNAIL_MAX_HEIGHT / frame.displayHeight)
+  const w = Math.round(frame.displayWidth * scale)
+  const h = Math.round(frame.displayHeight * scale)
+  const el = canvas.value
+  if (el.width !== w || el.height !== h) {
+    el.width = w
+    el.height = h
+  }
+  el.getContext('2d')?.drawImage(frame, 0, 0, w, h)
+  frame.close()
+  if (!hasFrame.value) hasFrame.value = true
+  retries = 0
+}
+
+function handlePacket(packet: StreamPacket): void {
+  decoder?.push(packet.kind, packet.pts, packet.data)
+}
+
+function handleEvent(event: StreamEvent): void {
+  if (event.type === 'error') {
+    failure.value = event.message
+  } else if (event.type === 'stopped') {
+    handle = null
+    sentVisible = true
+    closeDecoder()
+    scheduleRetry()
+  }
+}
+
+function scheduleRetry(): void {
+  if (!wantsStream.value || retries >= MAX_STREAM_RETRIES || retryTimer) return
+  retries++
+  retryTimer = setTimeout(() => {
+    retryTimer = null
+    if (wantsStream.value) startStream()
+  }, STREAM_RETRY_DELAY_MS)
+}
+
+function startStream(): void {
+  if (handle || !wantsStream.value) return
+  failure.value = ''
+  sentVisible = true
+  handle = openStream(props.device.serial, 'wall', { onPacket: handlePacket, onEvent: handleEvent })
+  syncDecode()
+}
+
+function stopStream(): void {
+  if (retryTimer) clearTimeout(retryTimer)
+  retryTimer = null
+  handle?.close()
+  handle = null
+  closeDecoder()
+}
+
+function closeDecoder(): void {
+  decoder?.close()
+  decoder = null
+}
+
+/** Decode only while the tile is in the viewport and the window is visible. */
+function syncDecode(): void {
+  const active = onScreen && pageVisible && !!handle
+  if (active && !decoder) {
+    decoder = new H264Decoder({ hardware: false, onFrame: draw })
+  } else if (!active && decoder) {
+    closeDecoder()
+  }
+  if (handle && sentVisible !== active) {
+    sentVisible = active
+    handle.setVisible(active)
+  }
+}
+
+function onVisibilityChange(): void {
+  pageVisible = !document.hidden
+  syncDecode()
+}
+
+watch(wantsStream, (wanted) => {
+  if (wanted) {
+    retries = 0
+    startStream()
+  } else {
+    stopStream()
+    hasFrame.value = false
+  }
+})
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  observer = new IntersectionObserver(
+    (entries) => {
+      onScreen = entries[entries.length - 1].isIntersecting
+      syncDecode()
+    },
+    { rootMargin: VIEWPORT_MARGIN }
+  )
+  if (root.value) observer.observe(root.value)
+  startStream()
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  observer?.disconnect()
+  stopStream()
+})
+
+// --- actions -------------------------------------------------------------------------------
+function open(): void {
+  void window.scrctl.windows.openPopout(props.device.serial)
+}
+
+function reboot(): void {
+  void runBatchAction('reboot', [props.device.serial], { confirm: true })
+}
+
+function reconnect(): void {
+  void runBatchAction('reconnect', [props.device.serial])
+}
+
+function remove(): void {
+  if (groups.groupOf(props.device.serial)) {
+    groups.assign([props.device.serial], null)
+    ui.notify(`设备 ${props.device.number} 已移出分组`)
+  } else if (devices.forget(props.device.serial)) {
+    ui.notify(`已删除离线设备 ${props.device.number}`)
+  } else {
+    ui.notify('在线设备无法删除,请先断开连接', 'error')
+  }
+}
+
+function showInfo(): void {
+  ui.infoSerial = props.device.serial
+}
+</script>
+
+<template>
+  <div
+    ref="root"
+    class="group relative flex aspect-[9/16] cursor-pointer flex-col overflow-hidden rounded-xl border transition-all duration-300"
+    :class="[
+      selected ? 'border-primary ring-2 ring-primary/70' : online ? 'border-white/10 hover:border-primary' : device.state === 'abnormal' ? 'border-red-500/30' : 'border-white/5',
+      online ? 'bg-slate-900' : 'bg-slate-950'
+    ]"
+    @click="selection.toggle(device.serial)"
+    @dblclick.prevent="open"
+  >
+    <!-- live thumbnail -->
+    <canvas
+      v-show="hasFrame && online"
+      ref="canvas"
+      class="absolute inset-0 h-full w-full bg-black object-contain"
+    ></canvas>
+    <div
+      v-if="online && !hasFrame"
+      class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-linear-to-b from-slate-800 to-slate-900 text-slate-600"
+    >
+      <span class="material-symbols-outlined text-5xl">{{ failure ? 'cloud_off' : 'smartphone' }}</span>
+      <span v-if="failure" class="line-clamp-3 px-3 text-center text-[10px] text-red-400/80">{{ failure }}</span>
+      <span v-else-if="!device.mock" class="text-[10px] text-slate-500">正在连接画面…</span>
+    </div>
+
+    <!-- top bar -->
+    <div class="relative z-10 space-y-1 bg-linear-to-b from-black/90 via-black/70 to-transparent p-2.5">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-1.5">
+          <span
+            class="h-1.5 w-1.5 rounded-full"
+            :class="
+              online ? 'animate-pulse bg-accent-success' : device.state === 'abnormal' ? 'bg-red-500' : 'bg-slate-500'
+            "
+          ></span>
+          <span class="font-mono font-bold tracking-wide text-white" :class="compact ? 'text-[10px]' : 'text-[11px]'"
+            >ID: {{ device.number }}</span
+          >
+        </div>
+        <span
+          v-if="!compact"
+          class="flex items-center gap-0.5 rounded border px-1.5 py-0.5 font-mono text-[9px] leading-none"
+          :class="
+            !online
+              ? 'border-red-500/20 bg-red-500/10 text-red-400'
+              : wifi
+                ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-400'
+                : 'border-blue-500/20 bg-blue-500/10 text-blue-400'
+          "
+        >
+          <span class="material-symbols-outlined text-[11px]">{{ connectionIcon }}</span>{{ connectionLabel }}
+        </span>
+      </div>
+    </div>
+
+    <!-- selected mark -->
+    <span
+      v-if="selected"
+      class="material-symbols-outlined absolute top-2 right-2 z-30 rounded-full bg-primary text-base text-white"
+      style="font-variation-settings: 'FILL' 1"
+      >check_circle</span
+    >
+
+    <!-- offline / abnormal -->
+    <div
+      v-if="!online"
+      class="absolute inset-0 z-0 flex flex-col items-center justify-center"
+      :class="device.state === 'abnormal' ? 'bg-red-500/10' : 'bg-slate-500/5'"
+    >
+      <span
+        class="material-symbols-outlined mb-2 text-4xl"
+        :class="device.state === 'abnormal' ? 'text-red-500' : 'text-slate-600'"
+        >{{ device.state === 'abnormal' ? 'report_problem' : 'power_off' }}</span
+      >
+      <span
+        class="text-[10px] font-bold uppercase"
+        :class="device.state === 'abnormal' ? 'text-red-400' : 'text-slate-500'"
+        >{{ device.state === 'abnormal' ? (device.rawState === 'unauthorized' ? '未授权' : '通讯异常') : '设备离线' }}</span
+      >
+      <button
+        class="mt-4 rounded-full bg-red-500 px-4 py-1.5 text-[10px] font-bold text-white shadow-lg shadow-red-500/20 transition-colors hover:bg-red-600"
+        @click.stop="reconnect"
+      >
+        重连设备
+      </button>
+    </div>
+
+    <!-- hover actions (plain translucent background: backdrop-blur on every tile is expensive) -->
+    <div
+      v-if="online"
+      class="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-primary/60 opacity-0 transition-opacity group-hover:opacity-100"
+    >
+      <button
+        class="pointer-events-auto flex w-3/4 items-center justify-center gap-1 rounded-lg bg-white py-2 text-[11px] font-bold text-primary shadow-xl transition-transform active:scale-95"
+        @click.stop="open"
+      >
+        <span class="material-symbols-outlined text-sm">open_in_new</span> 快速打开
+      </button>
+      <div v-if="!compact" class="pointer-events-auto flex gap-2">
+        <button
+          class="rounded-lg border border-white/10 bg-black/40 p-2.5 text-white transition-colors hover:bg-white/20"
+          title="重启"
+          @click.stop="reboot"
+        >
+          <span class="material-symbols-outlined text-lg leading-none">refresh</span>
+        </button>
+        <button
+          class="rounded-lg border border-white/10 bg-black/40 p-2.5 text-white transition-colors hover:bg-red-500/40"
+          title="移出分组 / 删除"
+          @click.stop="remove"
+        >
+          <span class="material-symbols-outlined text-lg leading-none">delete</span>
+        </button>
+        <button
+          class="rounded-lg border border-white/10 bg-black/40 p-2.5 text-white transition-colors hover:bg-white/20"
+          title="详情"
+          @click.stop="showInfo"
+        >
+          <span class="material-symbols-outlined text-lg leading-none">info</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- bottom bar -->
+    <div
+      class="absolute inset-x-0 bottom-0 z-10 space-y-2 bg-linear-to-t from-black/95 via-black/80 to-transparent pt-6"
+      :class="compact ? 'p-2' : 'p-3'"
+    >
+      <div v-if="!compact" class="flex min-w-0 items-center gap-1.5 px-0.5">
+        <span
+          class="h-1.5 w-1.5 shrink-0 rounded-full"
+          :class="!online ? 'bg-red-500' : task ? 'animate-pulse bg-emerald-400' : 'bg-slate-500'"
+        ></span>
+        <span
+          class="truncate text-[11px] font-medium"
+          :class="!online ? 'text-red-400' : 'text-slate-200'"
+          >{{ !online ? '无运行任务 / 离线待机' : (task ?? '空闲') }}</span
+        >
+      </div>
+      <div class="flex min-w-0 items-center justify-between gap-1.5">
+        <div class="flex min-w-0 flex-1 items-center gap-1.5">
+          <span v-if="!compact" class="material-symbols-outlined shrink-0 text-[15px] text-slate-400">smartphone</span>
+          <span class="truncate font-semibold tracking-tight text-slate-100" :class="compact ? 'text-[10px]' : 'text-xs'">{{
+            device.model
+          }}</span>
+        </div>
+        <span
+          v-if="!compact && versionLabel"
+          class="shrink-0 rounded-full border border-white/10 bg-white/10 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+          >{{ versionLabel }}</span
+        >
+      </div>
+    </div>
+  </div>
+</template>

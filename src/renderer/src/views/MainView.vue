@@ -1,0 +1,42 @@
+<script setup lang="ts">
+import { onMounted } from 'vue'
+import AddDeviceDialog from '@/components/AddDeviceDialog.vue'
+import DeviceGrid from '@/components/DeviceGrid.vue'
+import DeviceInfoDialog from '@/components/DeviceInfoDialog.vue'
+import PromptDialog from '@/components/PromptDialog.vue'
+import Sidebar from '@/components/Sidebar.vue'
+import StatusBar from '@/components/StatusBar.vue'
+import Toolbar from '@/components/Toolbar.vue'
+import { useDevicesStore } from '@/stores/devices'
+import { useGroupsStore } from '@/stores/groups'
+import { useSystemStore } from '@/stores/system'
+import { useTasksStore } from '@/stores/tasks'
+
+const devices = useDevicesStore()
+const groups = useGroupsStore()
+const tasks = useTasksStore()
+const system = useSystemStore()
+
+onMounted(async () => {
+  system.init()
+  await devices.init()
+  if (window.scrctl.mock) {
+    groups.seedMock(devices.list)
+    tasks.seedMock(devices.list.filter((d) => d.state === 'online').map((d) => d.serial))
+  }
+})
+</script>
+
+<template>
+  <div class="flex h-full">
+    <Sidebar />
+    <main class="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background-dark">
+      <Toolbar />
+      <DeviceGrid />
+      <StatusBar />
+    </main>
+    <AddDeviceDialog />
+    <PromptDialog />
+    <DeviceInfoDialog />
+  </div>
+</template>

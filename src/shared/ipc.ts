@@ -1,0 +1,23 @@
+export const IPC = {
+  devicesList: 'devices:list',
+  devicesChanged: 'devices:changed',
+  devicesConnectWifi: 'devices:connectWifi',
+  devicesPair: 'devices:pair',
+  devicesProbe: 'devices:probe',
+  devicesDiscover: 'devices:discover',
+  devicesAdbStatus: 'devices:adbStatus',
+  devicesBatch: 'devices:batch',
+  devicesBatchProgress: 'devices:batchProgress',
+  streamStart: 'stream:start',
+  streamStop: 'stream:stop',
+  streamVisible: 'stream:visible',
+  streamPacket: 'stream:packet',
+  streamEvent: 'stream:event',
+  controlSend: 'control:send',
+  controlGroupSync: 'control:groupSync',
+  systemStats: 'system:stats',
+  windowPopout: 'window:popout',
+  windowPage: 'window:page',
+  windowAspect: 'window:aspect',
+  dialogPickFile: 'dialog:pickFile'
+} as const

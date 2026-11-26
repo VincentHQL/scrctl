@@ -1,0 +1,283 @@
+import type { ChildProcess } from 'node:child_process'
+import { randomInt } from 'node:crypto'
+import { app } from 'electron'
+import net from 'node:net'
+import { join } from 'node:path'
+import {
+  PROFILES,
+  type ControlEvent,
+  type PacketKind,
+  type StreamProfile
+} from '../../shared/types'
+import { runAdb, spawnAdb } from '../adb'
+import { KEYCODES, keycodeMessage, resetVideoMessage, textMessage, touchMessage } from './control'
+import { Demuxer } from './demux'
+
+const SERVER_VERSION = '4.1'
+
+export interface SessionCallbacks {
+  onPacket(kind: PacketKind, pts: number, data: Buffer): void
+  onStarted(name: string): void
+  onSession(width: number, height: number): void
+  onStopped(reason?: string): void
+}
+
+function serverFile(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, 'scrcpy-server')
+    : join(app.getAppPath(), 'resources', 'scrcpy-server')
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as net.AddressInfo
+      server.close(() => resolve(port))
+    })
+  })
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * One scrcpy video (+control) connection to a device:
+ * push server -> adb forward -> start server -> connect -> demux packets.
+ */
+export class StreamSession {
+  readonly scid = randomInt(1, 0x7fffffff)
+  bytesIn = 0
+  bytesOut = 0
+  screenWidth = 0
+  screenHeight = 0
+
+  private readonly remotePath = `/data/local/tmp/scrctl-${this.scid.toString(16)}.jar`
+  private stopped = false
+  private started = false
+  private localPort = 0
+  private server: ChildProcess | null = null
+  private serverLog = ''
+  private video: net.Socket | null = null
+  private control: net.Socket | null = null
+  private visible = true
+  private config: Buffer | null = null
+  private readonly demuxer = new Demuxer({
+    onStarted: (name) => this.cb.onStarted(name),
+    onSession: (width, height) => {
+      this.screenWidth = width
+      this.screenHeight = height
+      this.cb.onSession(width, height)
+    },
+    onPacket: (kind, pts, data) => {
+      if (kind === 'config') this.config = data
+      if (this.visible) this.cb.onPacket(kind, pts, data)
+    }
+  })
+
+  constructor(
+    readonly serial: string,
+    readonly profile: StreamProfile,
+    private readonly cb: SessionCallbacks
+  ) {}
+
+  get isStopped(): boolean {
+    return this.stopped
+  }
+
+  get canControl(): boolean {
+    return !!this.control && !this.control.destroyed && this.screenWidth > 0
+  }
+
+  async start(): Promise<void> {
+    if (this.stopped) throw new Error('stopped')
+    // The server deletes its own jar once it is running, so every session pushes its own copy.
+    const push = await runAdb(['-s', this.serial, 'push', serverFile(), this.remotePath], 60_000)
+    if (push.code !== 0) throw new Error(`could not push scrcpy-server: ${push.stderr.trim()}`)
+    if (this.stopped) throw new Error('stopped')
+
+    this.localPort = await freePort()
+    const socketName = `scrcpy_${this.scid.toString(16).padStart(8, '0')}`
+    const forward = await runAdb(['-s', this.serial, 'forward', `tcp:${this.localPort}`, `localabstract:${socketName}`])
+    if (forward.code !== 0) throw new Error(`adb forward failed: ${forward.stderr.trim()}`)
+
+    this.startServer()
+    try {
+      await this.connectVideo()
+      await this.connectControl()
+    } catch (error) {
+      this.stop()
+      throw error
+    }
+    this.started = true
+    // the tunnel is not needed anymore once both sockets are connected
+    void runAdb(['-s', this.serial, 'forward', '--remove', `tcp:${this.localPort}`])
+  }
+
+  stop(reason?: string): void {
+    if (this.stopped) return
+    this.stopped = true
+    this.video?.destroy()
+    this.control?.destroy()
+    this.server?.kill()
+    if (this.localPort && !this.started) {
+      void runAdb(['-s', this.serial, 'forward', '--remove', `tcp:${this.localPort}`])
+    }
+    // normally already deleted by the server; this covers sessions that never got to run it
+    void runAdb(['-s', this.serial, 'shell', 'rm', '-f', this.remotePath])
+    this.cb.onStopped(reason)
+  }
+
+  /** Hidden streams are not forwarded; becoming visible again asks the device for a fresh key frame. */
+  setVisible(visible: boolean): void {
+    if (this.visible === visible) return
+    this.visible = visible
+    if (visible) {
+      if (this.config) this.cb.onPacket('config', 0, this.config)
+      this.sendControl(resetVideoMessage())
+    }
+  }
+
+  sendEvent(event: ControlEvent): boolean {
+    if (!this.control || this.control.destroyed || !this.screenWidth || !this.screenHeight) return false
+    const w = this.screenWidth
+    const h = this.screenHeight
+    switch (event.type) {
+      case 'touch':
+        this.sendControl(touchMessage(event.action, event.x * w, event.y * h, w, h))
+        return true
+      case 'key':
+        this.sendControl(keycodeMessage('down', KEYCODES[event.key]))
+        this.sendControl(keycodeMessage('up', KEYCODES[event.key]))
+        return true
+      case 'text':
+        this.sendControl(textMessage(event.text))
+        return true
+      case 'swipe':
+        void this.swipe(event)
+        return true
+    }
+  }
+
+  private async swipe(event: Extract<ControlEvent, { type: 'swipe' }>): Promise<void> {
+    const w = this.screenWidth
+    const h = this.screenHeight
+    const steps = 10
+    const duration = event.durationMs ?? 250
+    this.sendControl(touchMessage('down', event.x1 * w, event.y1 * h, w, h))
+    for (let i = 1; i < steps; i++) {
+      await sleep(duration / steps)
+      const x = event.x1 + ((event.x2 - event.x1) * i) / steps
+      const y = event.y1 + ((event.y2 - event.y1) * i) / steps
+      this.sendControl(touchMessage('move', x * w, y * h, w, h))
+    }
+    this.sendControl(touchMessage('up', event.x2 * w, event.y2 * h, w, h))
+  }
+
+  private sendControl(message: Buffer): void {
+    if (!this.control || this.control.destroyed) return
+    this.bytesOut += message.length
+    this.control.write(message)
+  }
+
+  private startServer(): void {
+    const params = PROFILES[this.profile]
+    const args = [
+      '-s',
+      this.serial,
+      'shell',
+      `CLASSPATH=${this.remotePath}`,
+      'app_process',
+      '/',
+      'com.genymobile.scrcpy.Server',
+      SERVER_VERSION,
+      `scid=${this.scid.toString(16).padStart(8, '0')}`,
+      `video_bit_rate=${params.bitRate}`,
+      `max_size=${params.maxSize}`,
+      `max_fps=${params.maxFps}`,
+      'tunnel_forward=true',
+      'audio=false'
+    ]
+    const server = spawnAdb(args)
+    this.server = server
+    const collect = (chunk: Buffer): void => {
+      this.serverLog = (this.serverLog + chunk.toString('utf8')).slice(-2000)
+    }
+    server.stdout?.on('data', collect)
+    server.stderr?.on('data', collect)
+    server.on('exit', () => {
+      if (!this.started) return // connectVideo reports the failure with the server log
+      this.stop('server exited')
+    })
+  }
+
+  /** The tunnel accepts connections before the server listens, so connect until the dummy byte shows up. */
+  private async connectVideo(): Promise<void> {
+    const deadline = Date.now() + 10_000
+    let lastError = 'timeout'
+    while (Date.now() < deadline && !this.stopped) {
+      if (this.server && this.server.exitCode !== null) {
+        throw new Error(`scrcpy server exited: ${this.serverLog.trim().split('\n').slice(-6).join(' | ')}`)
+      }
+      try {
+        const { socket, first } = await this.tryConnect()
+        this.video = socket
+        socket.on('data', (chunk: Buffer) => this.onVideoData(chunk))
+        socket.on('close', () => this.stop('video closed'))
+        socket.on('error', () => socket.destroy())
+        this.onVideoData(first)
+        return
+      } catch (error) {
+        lastError = (error as Error).message
+        await sleep(150)
+      }
+    }
+    throw new Error(`could not connect to the scrcpy server (${lastError})`)
+  }
+
+  private tryConnect(): Promise<{ socket: net.Socket; first: Buffer }> {
+    return new Promise((resolve, reject) => {
+      const socket = net.connect(this.localPort, '127.0.0.1')
+      const fail = (message: string): void => {
+        socket.destroy()
+        reject(new Error(message))
+      }
+      const timer = setTimeout(() => fail('no dummy byte'), 1500)
+      socket.once('error', (e) => {
+        clearTimeout(timer)
+        fail(e.message)
+      })
+      socket.once('close', () => {
+        clearTimeout(timer)
+        fail('closed')
+      })
+      socket.once('data', (first: Buffer) => {
+        clearTimeout(timer)
+        socket.removeAllListeners('error')
+        socket.removeAllListeners('close')
+        resolve({ socket, first })
+      })
+    })
+  }
+
+  private connectControl(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const socket = net.connect(this.localPort, '127.0.0.1')
+      const onEarlyError = (e: Error): void => reject(e)
+      socket.once('error', onEarlyError)
+      socket.once('connect', () => {
+        socket.removeListener('error', onEarlyError)
+        socket.on('error', () => socket.destroy())
+        // device messages (clipboard...) are not used but must be drained
+        socket.on('data', () => undefined)
+        this.control = socket
+        resolve()
+      })
+    })
+  }
+
+  private onVideoData(chunk: Buffer): void {
+    this.bytesIn += chunk.length
+    this.demuxer.push(chunk)
+  }
+}

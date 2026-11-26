@@ -1,42 +1,16 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
+<!doctype html>
+<html class="dark" lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>scrctl</title>
-    <link rel="stylesheet" href="styles.css" />
   </head>
-  <body>
-    <main class="app">
-      <header class="hero">
-        <p class="eyebrow">Electron</p>
-        <h1>scrctl</h1>
-        <p class="subtitle">Screen control desktop app scaffold</p>
-      </header>
-
-      <section class="meta" id="meta">
-        <div class="meta-item">
-          <span class="label">Platform</span>
-          <span class="value" id="platform">—</span>
-        </div>
-        <div class="meta-item">
-          <span class="label">Electron</span>
-          <span class="value" id="electron">—</span>
-        </div>
-        <div class="meta-item">
-          <span class="label">Chrome</span>
-          <span class="value" id="chrome">—</span>
-        </div>
-        <div class="meta-item">
-          <span class="label">Node</span>
-          <span class="value" id="node">—</span>
-        </div>
-      </section>
-    </main>
-    <script src="renderer.js"></script>
+  <body class="bg-background-dark text-slate-100 antialiased font-display overflow-hidden h-screen">
+    <div id="app" class="h-full"></div>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
