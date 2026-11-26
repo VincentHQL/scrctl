@@ -7,6 +7,11 @@
     "dev": "env -u ELECTRON_RUN_AS_NODE electron-vite dev",
     "start": "env -u ELECTRON_RUN_AS_NODE electron-vite preview",
     "build": "electron-vite build",
+    "pack": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:linux": "npm run build && electron-builder --linux",
     "test": "node --test tests/*.test.ts",
     "typecheck": "vue-tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
     "postinstall": "node node_modules/electron/install.js"
@@ -16,7 +21,7 @@
     "screen",
     "control"
   ],
-  "author": "",
+  "author": "scrctl <scrctl@example.com>",
   "license": "MIT",
   "devDependencies": {
     "@tailwindcss/forms": "^0.5.11",
@@ -25,6 +30,7 @@
     "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-vue": "^6.0.11",
     "electron": "^35.0.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",

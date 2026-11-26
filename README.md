@@ -21,6 +21,24 @@ npm run typecheck
 npm test             # 协议解析 / 控制消息单元测试
 ```
 
+## 打包安装包
+
+使用 electron-builder(配置见 `electron-builder.yml`),产物输出到 `dist/`:
+
+```bash
+npm run pack          # 只生成未打包的 app 目录,用于快速验证
+npm run dist          # 当前平台的默认安装包
+npm run dist:mac      # dmg + zip (x64 / arm64)
+npm run dist:win      # NSIS 安装程序 + zip (x64)
+npm run dist:linux    # AppImage + deb (x64)
+```
+
+- 一般需要在对应系统上打对应平台的包(macOS 包只能在 macOS 上构建);仓库带有 GitHub Actions
+  (`.github/workflows/build.yml`),推送 `v*` 标签或手动触发即可在三个平台同时构建。
+- `scrcpy-server` 会作为额外资源放进安装包;`adb` 不随包分发,仍需用户本机已安装。
+- 默认使用 Electron 图标。要自定义,把 `icon.icns`(mac)、`icon.ico`(win)、`icon.png`(linux,512×512 以上)放到 `build/` 目录即可。
+- 未签名的 macOS / Windows 包首次打开会被系统拦截;需要正式分发时配置 `CSC_LINK` / `CSC_KEY_PASSWORD`(以及 macOS 公证)。
+
 若 Electron 二进制下载失败,可设置国内镜像后重试:
 
 ```bash

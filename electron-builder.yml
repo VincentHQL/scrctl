@@ -1,0 +1,49 @@
+appId: com.scrctl.app
+productName: scrctl
+copyright: Copyright © scrctl
+
+directories:
+  output: dist
+  buildResources: build
+
+# 主进程只依赖 electron,渲染进程依赖已被 vite 打进 out/,运行时不需要 node_modules
+files:
+  - out/**
+  - package.json
+  - '!node_modules/**'
+
+# scrcpy-server 通过 process.resourcesPath 读取(见 src/main/scrcpy/session.ts)
+extraResources:
+  - from: resources/scrcpy-server
+    to: scrcpy-server
+
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: zip
+      arch: [x64]
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+
+linux:
+  category: Utility
+  maintainer: scrctl
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
