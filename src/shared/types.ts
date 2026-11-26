@@ -94,11 +94,20 @@ export interface SystemStats {
   netUp: number
 }
 
-export type AppPage = 'tasks' | 'scripts'
+export type AppPage = 'tasks' | 'scripts' | 'assistant'
 
 /** A script project directory under the scripts library root. */
 export interface ScriptProject {
   name: string
+}
+
+/** Outcome of importing a folder or files into the script library. */
+export interface ScriptImportResult {
+  /** the project that received the files */
+  name: string
+  imported: number
+  /** entries left behind: unsupported types, oversized files, symlinks, too deep */
+  skipped: number
 }
 
 export type ScriptNodeKind = 'file' | 'folder'
@@ -134,4 +143,134 @@ export interface DiscoveredService {
   kind: 'connect' | 'pairing'
   /** host:port */
   address: string
+}
+
+/* ---- task scheduling ---- */
+
+/** Max number of task runs executing at the same time; the rest wait as "pending". */
+export const MAX_CONCURRENT_TASK_RUNS = 8
+
+export type TaskScheduleKind = 'manual' | 'once' | 'interval' | 'daily'
+
+export interface TaskSchedule {
+  kind: TaskScheduleKind
+  /** ignored for `manual` */
+  enabled: boolean
+  /** once: local date time `YYYY-MM-DDTHH:mm` */
+  at?: string
+  /** interval: minutes between runs */
+  everyMinutes?: number
+  /** daily: local time `HH:mm` */
+  time?: string
+}
+
+export type TaskTarget = { kind: 'group'; groupId: string } | { kind: 'devices'; serials: string[] }
+
+/** A script project of the library, run on devices manually or on a schedule. */
+export interface TaskDef {
+  id: string
+  name: string
+  /** script library project */
+  project: string
+  /** entry script inside the project, e.g. `src/main_flow.js` */
+  entry: string
+  /** JSON object text, handed to the script as its arguments */
+  args: string
+  target: TaskTarget
+  schedule: TaskSchedule
+  /** per device, 0 = no limit */
+  timeoutSeconds: number
+  /** extra attempts after a failed run, 0..3 */
+  retries: number
+  createdAt: string
+  /** when the scheduler last started the task (ISO) */
+  lastScheduled?: string
+}
+
+/** What the editor submits; the id is absent for a new task. */
+export type TaskInput = Omit<TaskDef, 'id' | 'createdAt' | 'lastScheduled'> & { id?: string }
+
+export type TaskRunState = 'pending' | 'preparing' | 'running' | 'succeeded' | 'failed' | 'stopped'
+export type TaskTrigger = 'manual' | 'schedule' | 'retry'
+
+export function isTaskRunActive(state: TaskRunState): boolean {
+  return state === 'pending' || state === 'preparing' || state === 'running'
+}
+
+/** The latest run of a task on a device. */
+export interface TaskRunView {
+  taskId: string
+  serial: string
+  batchId: string
+  trigger: TaskTrigger
+  state: TaskRunState
+  /** 0..100 */
+  progress: number
+  /** 1 for the first try */
+  attempt: number
+  /** set when the run leaves the queue (ISO) */
+  startedAt: string | null
+  finishedAt: string | null
+  result: string
+}
+
+/** One start of a task on a set of devices, kept after it finished. */
+export interface TaskHistoryEntry {
+  id: string
+  taskId: string
+  trigger: TaskTrigger
+  startedAt: string
+  finishedAt: string
+  total: number
+  succeeded: number
+  failed: number
+  stopped: number
+  /** why nothing ran, for scheduled starts that were skipped */
+  note?: string
+}
+
+export type TaskLogLevel = 'sys' | 'i' | 'w' | 'e'
+
+export interface TaskLogLine {
+  /** ISO */
+  time: string
+  level: TaskLogLevel
+  text: string
+}
+
+export interface TaskLogEvent {
+  taskId: string
+  serial: string
+  line: TaskLogLine
+}
+
+export interface TaskGroupInfo {
+  name: string
+  serials: string[]
+}
+
+export interface TaskRunnerInfo {
+  /** false: starting a task is refused with `message` */
+  available: boolean
+  /** demo runner: runs are simulated */
+  simulated: boolean
+  message: string
+}
+
+/** A task as the windows see it: the definition plus when the scheduler starts it next. */
+export type TaskView = TaskDef & { nextRunAt: string | null }
+
+export interface TaskSnapshot {
+  tasks: TaskView[]
+  runs: TaskRunView[]
+  history: TaskHistoryEntry[]
+  /** device groups as last reported by a window, the scheduler resolves group targets with it */
+  groups: Record<string, TaskGroupInfo>
+  runner: TaskRunnerInfo
+  maxConcurrent: number
+}
+
+export interface TaskStartResult {
+  started: string[]
+  skipped: { serial: string; reason: string }[]
 }

@@ -89,6 +89,9 @@ ANDROID_ADB_SERVER_PORT=5038 ADB_PATH=$PWD/tests/e2e/adb npm run dev
 - 屏幕同步只会转发到已经有视频流的设备。卸载、清理等 adb 操作不需要视频流。
 - 视频流启动和批量 adb 任务各自最多并发 8 个。设备较多时启动会排队,属于正常现象。
 - 分组和设备编号保存在渲染进程的 `localStorage` 中。
+- 任务调度中心(工具栏「任务管理」)可以新建任务,选择脚本工程、入口文件和 JSON 运行参数,目标设备为某个分组或指定设备,调度方式为手动、一次、间隔、每天。调度、排队、超时、失败重试和运行历史都在主进程里完成,关闭窗口不会中断任务;任务定义和历史保存在 `userData/tasks.json`。
+- 任务同时最多运行 8 台设备,超出的显示「排队中」。设备掉线会中止对应的运行。
+- 目前没有接入脚本引擎,真机模式下启动任务会被拒绝并提示。用 `SCRCTL_MOCK=1 npm run dev` 可以看到带演示任务和模拟运行的完整界面。
 
 ## 常见问题
 
@@ -123,6 +126,7 @@ src/
     batch.ts            批量 adb 操作(重启、关机、安装、卸载、清理、上传、重连)
     scripts.ts          脚本工程读写,保存在 userData/scripts
     queue.ts            并发受限的任务队列
+    tasks/              任务调度中心:manager(调度与状态机)、runner(执行接口,含演示用 MockRunner)、store(持久化)、validate、ipc
     system.ts           CPU / 内存采样
     scrcpy/
       demux.ts          scrcpy 4.x 视频 socket 协议解析
@@ -132,8 +136,8 @@ src/
   preload/index.ts      只暴露窄接口 window.scrctl
   shared/               主进程、preload、渲染进程共用的类型和常量
   renderer/src/
-    views/              MainView(设备墙)、PopoutView(全尺寸窗口)、ScriptStudioView(脚本编辑器)、BenchView(解码压测)
-    components/         侧边栏、工具栏、设备墙、对话框、studio(脚本编辑器)
+    views/              MainView(设备墙)、PopoutView(全尺寸窗口)、ScriptStudioView(脚本编辑器)、TasksView(任务调度中心)、BenchView(解码压测)
+    components/         侧边栏、工具栏、设备墙、对话框、studio(脚本编辑器)、tasks(任务调度中心)
     stores/             Pinia 状态:devices、groups、filters、selection、sync、tasks、ui、system 等
     services/           h264(WebCodecs 解码)、streams、wall(设备墙策略)、actions、bench
 resources/scrcpy-server scrcpy 服务端(4.1,来自 QtScrcpy)
@@ -142,7 +146,7 @@ tests/                  单元测试;tests/e2e 中是无需真机的 fake adb
 
 ## 已知限制
 
-- 任务调度中心目前是占位页。脚本可以编辑并保存到本地,脚本运行和 AI 助手尚未接入。
+- 脚本运行和 AI 助手尚未接入。脚本可以编辑并保存到本地,任务调度中心已经能创建、保存和定时触发任务,但真机模式下还不能真正执行脚本。
 - 分组和设备编号只保存在渲染进程的 `localStorage` 中。
 - 屏幕同步只转发到已经有视频流的设备。
 - 安装包未做代码签名和 macOS 公证。

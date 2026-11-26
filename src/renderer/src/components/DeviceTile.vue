@@ -203,7 +203,7 @@ function showInfo(): void {
 <template>
   <div
     ref="root"
-    class="group relative flex aspect-[9/16] cursor-pointer flex-col overflow-hidden rounded-xl border transition-all duration-300"
+    class="surface-dark group relative flex aspect-[9/16] cursor-pointer flex-col overflow-hidden rounded-xl border transition-all duration-300"
     :class="[
       selected ? 'border-primary ring-2 ring-primary/70' : online ? 'border-white/10 hover:border-primary' : device.state === 'abnormal' ? 'border-red-500/30' : 'border-white/5',
       online ? 'bg-slate-900' : 'bg-slate-950'
@@ -358,7 +358,8 @@ function showInfo(): void {
         </div>
         <span
           v-if="!compact && versionLabel"
-          class="shrink-0 rounded-full border border-white/10 bg-white/10 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+          class="max-w-[45%] truncate rounded-full border border-white/10 bg-white/10 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+          :title="versionLabel"
           >{{ versionLabel }}</span
         >
       </div>

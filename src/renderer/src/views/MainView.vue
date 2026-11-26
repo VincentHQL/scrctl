@@ -11,6 +11,7 @@ import Toolbar from '@/components/Toolbar.vue'
 import { useDevicesStore } from '@/stores/devices'
 import { useGroupsStore } from '@/stores/groups'
 import { useSystemStore } from '@/stores/system'
+import { startTaskGroupSync } from '@/services/taskGroups'
 import { useTasksStore } from '@/stores/tasks'
 
 const devices = useDevicesStore()
@@ -21,10 +22,10 @@ const system = useSystemStore()
 onMounted(async () => {
   system.init()
   await devices.init()
-  if (window.scrctl.mock) {
-    groups.seedMock(devices.list)
-    tasks.seedMock(devices.list.filter((d) => d.state === 'online').map((d) => d.serial))
-  }
+  if (window.scrctl.mock) groups.seedMock(devices.list)
+  void tasks.init()
+  // the task engine resolves group targets of scheduled runs with what this window reports
+  startTaskGroupSync()
 })
 </script>
 

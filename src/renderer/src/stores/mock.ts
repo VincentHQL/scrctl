@@ -46,5 +46,3 @@ export function mockAssignments(devices: DeviceView[]): Record<string, string> {
   })
   return result
 }
-
-export const mockTaskNames = ['自动获客拓客 v2.1', '数据采集助手', '私信自动回复', '养号浏览任务']

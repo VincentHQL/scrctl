@@ -27,55 +27,53 @@ import {
 import { tags } from '@lezer/highlight'
 import type { ScriptProblem } from '@/stores/scripts'
 
-const studioTheme = EditorView.theme(
-  {
-    '&': {
-      height: '100%',
-      backgroundColor: '#0b0f1a',
-      color: '#e2e8f0',
-      fontSize: '12px'
-    },
-    '.cm-scroller': {
-      fontFamily: '"JetBrains Mono", ui-monospace, monospace',
-      lineHeight: '1.65'
-    },
-    '.cm-content': { padding: '8px 0', caretColor: '#93c5fd' },
-    '.cm-gutters': {
-      backgroundColor: '#0b0f1a',
-      color: '#64748b',
-      borderRight: '1px solid rgba(255,255,255,0.05)'
-    },
-    '.cm-activeLineGutter': { backgroundColor: 'rgba(255,255,255,0.05)', color: '#93c5fd' },
-    '.cm-activeLine': { backgroundColor: 'rgba(255,255,255,0.04)' },
-    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-      backgroundColor: 'rgba(30, 64, 175, 0.35)'
-    },
-    '.cm-cursor': { borderLeftColor: '#93c5fd' },
-    '.cm-matchingBracket': {
-      backgroundColor: 'rgba(30, 64, 175, 0.35)',
-      outline: '1px solid rgba(147, 197, 253, 0.45)'
-    },
-    '.cm-foldPlaceholder': {
-      backgroundColor: 'rgba(255,255,255,0.06)',
-      borderColor: 'rgba(255,255,255,0.1)',
-      color: '#94a3b8'
-    }
+// colours and the font size come from CSS variables, so the editor follows the theme and the settings
+const studioTheme = EditorView.theme({
+  '&': {
+    height: '100%',
+    backgroundColor: 'var(--ed-bg)',
+    color: 'var(--ed-fg)',
+    fontSize: 'var(--editor-font-size, 12px)'
   },
-  { dark: true }
-)
+  '.cm-scroller': {
+    fontFamily: 'var(--editor-font-family, "JetBrains Mono", ui-monospace, monospace)',
+    lineHeight: '1.65'
+  },
+  '.cm-content': { padding: '8px 0', caretColor: 'var(--ed-caret)' },
+  '.cm-gutters': {
+    backgroundColor: 'var(--ed-bg)',
+    color: 'var(--ed-gutter)',
+    borderRight: '1px solid var(--ed-line)'
+  },
+  '.cm-activeLineGutter': { backgroundColor: 'var(--ed-line)', color: 'var(--ed-gutter-active)' },
+  '.cm-activeLine': { backgroundColor: 'var(--ed-line)' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
+    backgroundColor: 'var(--ed-selection)'
+  },
+  '.cm-cursor': { borderLeftColor: 'var(--ed-caret)' },
+  '.cm-matchingBracket': {
+    backgroundColor: 'var(--ed-selection)',
+    outline: '1px solid color-mix(in srgb, var(--ed-gutter-active) 45%, transparent)'
+  },
+  '.cm-foldPlaceholder': {
+    backgroundColor: 'var(--ed-line)',
+    borderColor: 'var(--ed-line)',
+    color: 'var(--ed-operator)'
+  }
+})
 
 const studioHighlight = HighlightStyle.define([
-  { tag: tags.keyword, color: '#60a5fa' },
-  { tag: [tags.string, tags.special(tags.string)], color: '#10b981' },
-  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: '#64748b', fontStyle: 'italic' },
-  { tag: [tags.number, tags.bool, tags.null], color: '#fbbf24' },
+  { tag: tags.keyword, color: 'var(--ed-keyword)' },
+  { tag: [tags.string, tags.special(tags.string)], color: 'var(--ed-string)' },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: 'var(--ed-comment)', fontStyle: 'italic' },
+  { tag: [tags.number, tags.bool, tags.null], color: 'var(--ed-number)' },
   {
     tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.definition(tags.function(tags.variableName))],
-    color: '#93c5fd'
+    color: 'var(--ed-function)'
   },
-  { tag: [tags.propertyName, tags.attributeName], color: '#cbd5e1' },
-  { tag: [tags.operator, tags.punctuation, tags.bracket], color: '#94a3b8' },
-  { tag: tags.variableName, color: '#e2e8f0' }
+  { tag: [tags.propertyName, tags.attributeName], color: 'var(--ed-property)' },
+  { tag: [tags.operator, tags.punctuation, tags.bracket], color: 'var(--ed-operator)' },
+  { tag: tags.variableName, color: 'var(--ed-variable)' }
 ])
 
 const syntaxErrors = linter((view) => {

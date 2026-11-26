@@ -1,11 +1,14 @@
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, extname, join, resolve, sep } from 'node:path'
-import type { ScriptNode, ScriptProject } from '../shared/types'
+import { constants } from 'node:fs'
+import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, extname, join, resolve, sep } from 'node:path'
+import type { ScriptImportResult, ScriptNode, ScriptProject } from '../shared/types'
 
 /** Text files the editor is allowed to create and save. */
 export const SCRIPT_EXTENSIONS = new Set(['.js', '.json', '.yaml', '.yml', '.txt'])
 export const MAX_SCRIPT_BYTES = 512 * 1024
+export const MAX_IMPORT_FILES = 500
 const MAX_DEPTH = 8
+const IGNORED_DIRS = new Set(['node_modules'])
 const MARKER = '.initialized'
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/
 
@@ -215,6 +218,172 @@ export class ScriptLibrary {
     await rm(dir, { recursive: true })
   }
 
+  async renameProject(from: string, to: string): Promise<void> {
+    const source = this.resolveProject(from)
+    const target = this.resolveProject(to)
+    await this.assertContained(source)
+    const info = await stat(source)
+    if (!info.isDirectory()) throw new Error('不是工程')
+    if (source === target) return
+    // on case-insensitive volumes "abc" → "ABC" points at the same directory
+    if (from.toLowerCase() !== to.toLowerCase() && (await exists(target))) throw new Error('工程已存在')
+    await rename(source, target)
+    await this.retargetProjectId(target, from, to)
+  }
+
+  /** Copies a project to `<name>-copy`, returning the new name. */
+  async duplicateProject(name: string): Promise<string> {
+    const source = this.resolveProject(name)
+    await this.assertContained(source)
+    const info = await stat(source)
+    if (!info.isDirectory()) throw new Error('不是工程')
+    const next = await this.freeName(this.root, `${name.slice(0, 70)}-copy`)
+    const target = this.resolveProject(next)
+    await this.copyInto(source, target)
+    await this.retargetProjectId(target, name, next)
+    return next
+  }
+
+  /**
+   * Imports a folder from disk as a new project. Only script files the editor can open are copied;
+   * hidden entries, symlinks, oversized files and `node_modules` are left behind.
+   */
+  async importProject(sourceDir: string): Promise<ScriptImportResult> {
+    await this.ensureSamples()
+    const source = await realpath(resolve(sourceDir))
+    const info = await stat(source)
+    if (!info.isDirectory()) throw new Error('请选择文件夹')
+    await this.assertOutsideLibrary(source, '不能导入工程库内的目录')
+
+    const name = await this.freeName(this.root, sanitizeProjectName(basename(source)))
+    const target = this.resolveProject(name)
+    let result: { copied: number; skipped: number }
+    try {
+      result = await this.copyInto(source, target)
+      if (result.copied === 0) throw new Error('没有可导入的脚本文件(支持 js、json、yaml、txt)')
+    } catch (error) {
+      await rm(target, { recursive: true, force: true })
+      throw error
+    }
+    if (!(await exists(join(target, 'project.json')))) {
+      await writeFile(
+        join(target, 'project.json'),
+        `${JSON.stringify({ id: name, entry: 'src/main.js', description: '' }, null, 2)}\n`,
+        'utf8'
+      )
+    }
+    return { name, imported: result.copied, skipped: result.skipped }
+  }
+
+  /** Copies loose script files into the root of an existing project; clashing names get a numeric suffix. */
+  async importFiles(project: string, files: string[]): Promise<ScriptImportResult> {
+    const dir = this.resolveProject(project)
+    await this.assertContained(dir)
+    const info = await stat(dir)
+    if (!info.isDirectory()) throw new Error('不是工程')
+    let imported = 0
+    let skipped = 0
+    for (const file of files) {
+      const name = basename(file)
+      try {
+        const fileInfo = await stat(file)
+        if (!fileInfo.isFile() || fileInfo.size > MAX_SCRIPT_BYTES) throw new Error('skip')
+        assertFileName(name)
+        const finalName = await this.freeName(dir, name)
+        await copyFile(file, join(dir, finalName), constants.COPYFILE_EXCL)
+        imported++
+      } catch {
+        skipped++
+      }
+    }
+    if (imported === 0) throw new Error('没有可导入的文件(支持 js、json、yaml、txt,单个不超过 512 KB)')
+    return { name: project, imported, skipped }
+  }
+
+  /** Writes a copy of the project into `<destDir>/<name>` and returns that path. */
+  async exportProject(name: string, destDir: string): Promise<string> {
+    const source = this.resolveProject(name)
+    await this.assertContained(source)
+    const dest = await realpath(resolve(destDir))
+    const info = await stat(dest)
+    if (!info.isDirectory()) throw new Error('请选择文件夹')
+    await this.assertOutsideLibrary(dest, '请选择工程库以外的目录')
+    const target = join(dest, await this.freeName(dest, name))
+    await this.copyInto(source, target)
+    return target
+  }
+
+  /** A directory the user points at must neither live inside the library nor contain it. */
+  private async assertOutsideLibrary(real: string, message: string): Promise<void> {
+    await mkdir(this.root, { recursive: true })
+    const rootReal = await realpath(this.root)
+    const inside = real === rootReal || real.startsWith(rootReal + sep)
+    const contains = rootReal.startsWith(real + sep)
+    if (inside || contains) throw new Error(message)
+  }
+
+  /** `name`, or `name-2`, `name-3`… until nothing with that name exists in `parent`. */
+  private async freeName(parent: string, name: string): Promise<string> {
+    const ext = extname(name)
+    const stem = ext ? name.slice(0, -ext.length) : name
+    for (let n = 1; n < 1000; n++) {
+      const candidate = n === 1 ? name : `${stem.slice(0, 70)}-${n}${ext}`
+      if (!(await exists(join(parent, candidate)))) return candidate
+    }
+    throw new Error('名称冲突过多')
+  }
+
+  private async copyInto(source: string, target: string): Promise<{ copied: number; skipped: number }> {
+    const stats = { copied: 0, skipped: 0 }
+    try {
+      await this.copyTree(source, target, 0, stats)
+    } catch (error) {
+      await rm(target, { recursive: true, force: true })
+      throw error
+    }
+    return stats
+  }
+
+  private async copyTree(
+    source: string,
+    target: string,
+    depth: number,
+    stats: { copied: number; skipped: number }
+  ): Promise<void> {
+    await mkdir(target, { recursive: true })
+    for (const entry of await readdir(source, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue
+      if (entry.isDirectory() && IGNORED_DIRS.has(entry.name)) continue
+      const from = join(source, entry.name)
+      const to = join(target, entry.name)
+      const valid = NAME_PATTERN.test(entry.name)
+      if (entry.isDirectory()) {
+        if (!valid || depth + 1 > MAX_DEPTH) stats.skipped++
+        else await this.copyTree(from, to, depth + 1, stats)
+        continue
+      }
+      const supported = entry.isFile() && valid && SCRIPT_EXTENSIONS.has(extname(entry.name).toLowerCase())
+      if (!supported || stats.copied >= MAX_IMPORT_FILES || (await stat(from)).size > MAX_SCRIPT_BYTES) {
+        stats.skipped++
+        continue
+      }
+      await copyFile(from, to, constants.COPYFILE_EXCL)
+      stats.copied++
+    }
+  }
+
+  /** Keeps `project.json`'s id in step with the folder name; a missing or foreign file is left alone. */
+  private async retargetProjectId(dir: string, from: string, to: string): Promise<void> {
+    const file = join(dir, 'project.json')
+    try {
+      const data = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>
+      if (data.id !== from) return
+      await writeFile(file, `${JSON.stringify({ ...data, id: to }, null, 2)}\n`, 'utf8')
+    } catch {
+      // no project.json, or not valid JSON: nothing to keep in sync
+    }
+  }
+
   private async readDir(dir: string, rel: string, depth: number): Promise<ScriptNode[]> {
     if (depth > MAX_DEPTH) return []
     const entries = await readdir(dir, { withFileTypes: true })
@@ -306,6 +475,25 @@ function assertFileName(name: string): void {
 
 function assertSize(content: string): void {
   if (Buffer.byteLength(content) > MAX_SCRIPT_BYTES) throw new Error('文件过大')
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await lstat(path)
+    return true
+  } catch (error) {
+    if (isNotFound(error)) return false
+    throw error
+  }
+}
+
+/** Turns a folder name into something the library accepts as a project name. */
+export function sanitizeProjectName(raw: string): string {
+  const cleaned = raw
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^[^A-Za-z0-9]+/, '')
+    .slice(0, 70)
+  return cleaned || 'imported'
 }
 
 function isNotFound(error: unknown): boolean {

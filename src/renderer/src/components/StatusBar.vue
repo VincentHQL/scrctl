@@ -32,29 +32,32 @@ function barColor(percent: number): string {
 
 <template>
   <footer class="glass-effect flex h-10 shrink-0 items-center justify-between border-t border-white/5 bg-[#080B14] px-6">
-    <div class="flex items-center gap-6">
+    <div class="flex shrink-0 items-center gap-6">
       <div class="flex items-center gap-2">
         <span class="text-[9px] font-bold tracking-widest text-slate-500 uppercase">CPU LOAD</span>
         <div class="h-1 w-16 overflow-hidden rounded-full bg-slate-800">
           <div class="h-full" :class="barColor(system.stats.cpu)" :style="{ width: `${system.stats.cpu}%` }"></div>
         </div>
-        <span class="font-mono text-[9px] text-slate-400">{{ system.stats.cpu }}%</span>
+        <span class="inline-block w-[4ch] text-right font-mono text-[9px] text-slate-400 tabular-nums"
+          >{{ system.stats.cpu }}%</span
+        >
       </div>
       <div class="flex items-center gap-2">
         <span class="text-[9px] font-bold tracking-widest text-slate-500 uppercase">MEM LOAD</span>
         <div class="h-1 w-16 overflow-hidden rounded-full bg-slate-800">
           <div class="h-full" :class="barColor(memPercent)" :style="{ width: `${memPercent}%` }"></div>
         </div>
-        <span class="font-mono text-[9px] text-slate-400"
+        <span class="inline-block w-[21ch] font-mono text-[9px] whitespace-nowrap text-slate-400 tabular-nums"
           >{{ gb(system.stats.memUsed) }}G/{{ gb(system.stats.memTotal) }}G ({{ memPercent }}%)</span
         >
       </div>
       <div class="flex items-center gap-2">
         <span class="text-[9px] font-bold tracking-widest text-slate-500 uppercase">NETWORK TRAFFIC</span>
-        <span class="flex items-center gap-1 font-mono text-[9px] text-primary">
-          <span class="material-symbols-outlined text-[10px]">arrow_upward</span> {{ rate(system.stats.netUp) }}
+        <span class="flex items-center gap-1 font-mono text-[9px] whitespace-nowrap text-primary tabular-nums">
+          <span class="material-symbols-outlined text-[10px]">arrow_upward</span>
+          <span class="inline-block w-[10ch] text-left">{{ rate(system.stats.netUp) }}</span>
           <span class="material-symbols-outlined ml-1 text-[10px]">arrow_downward</span>
-          {{ rate(system.stats.netDown) }}
+          <span class="inline-block w-[10ch] text-left">{{ rate(system.stats.netDown) }}</span>
         </span>
       </div>
     </div>
@@ -72,7 +75,7 @@ function barColor(percent: number): string {
         "
         >{{ ui.message.text }}</span
       >
-      <span class="shrink-0 font-mono text-[10px] text-slate-500"
+      <span class="shrink-0 font-mono text-[10px] text-slate-500 tabular-nums"
         >设备 {{ devices.total }} · 在线 {{ devices.onlineCount }} · 显示 {{ filters.filtered.length }} · 已选
         {{ selection.count }}</span
       >

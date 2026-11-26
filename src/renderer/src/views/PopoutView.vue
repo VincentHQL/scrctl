@@ -305,7 +305,7 @@ const buttons: { key: Extract<ControlEvent, { type: 'key' }>['key']; icon: strin
 <template>
   <div
     ref="root"
-    class="relative flex h-full flex-col overflow-hidden bg-black"
+    class="surface-dark relative flex h-full flex-col overflow-hidden bg-black"
     tabindex="0"
     @paste="onPaste"
     @pointermove="wakeBall"

@@ -43,6 +43,37 @@ async function rename(project: string, node: ScriptNode): Promise<void> {
   }
 }
 
+function dragStart(event: DragEvent, project: string, node: ScriptNode): void {
+  event.stopPropagation()
+  scripts.dragSource = { project, path: node.path }
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', node.path)
+  }
+}
+
+/** `folder` is the drop target ('' = project root). Always claims the event so an outer folder cannot take over. */
+function dragOver(event: DragEvent, project: string, folder: string): void {
+  event.stopPropagation()
+  if (!scripts.canDrop(project, folder)) {
+    scripts.dropTarget = null
+    return
+  }
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  scripts.dropTarget = folder
+}
+
+async function drop(event: DragEvent, project: string, folder: string): Promise<void> {
+  event.stopPropagation()
+  event.preventDefault()
+  try {
+    await scripts.dropInto(project, folder)
+  } catch (error) {
+    ui.notify(scriptError(error), 'error')
+  }
+}
+
 async function remove(project: string, node: ScriptNode): Promise<void> {
   const ok = await ui.confirm('删除', `删除 ${node.path}?这个操作不能撤销。`)
   if (!ok) return
@@ -57,16 +88,26 @@ async function remove(project: string, node: ScriptNode): Promise<void> {
 <template>
   <div class="space-y-0.5">
     <div v-for="node in nodes" :key="node.path">
-      <details v-if="node.kind === 'folder'" class="group/folder" open>
+      <details
+        v-if="node.kind === 'folder'"
+        class="group/folder"
+        open
+        @dragover="dragOver($event, project, node.path)"
+        @drop="drop($event, project, node.path)"
+      >
         <summary
-          class="group/row flex cursor-pointer list-none items-center gap-1.5 rounded-md px-2 py-1 text-xs text-slate-300 hover:bg-white/5"
+          class="group/row relative flex h-7 cursor-pointer list-none items-center gap-1.5 rounded-md px-2 text-xs text-slate-300 hover:bg-white/5"
+          :class="scripts.dropTarget === node.path && scripts.dragSource?.project === project ? 'bg-primary/20 ring-1 ring-primary/60' : ''"
+          draggable="true"
+          @dragstart="dragStart($event, project, node)"
+          @dragend="scripts.endDrag()"
         >
           <span class="material-symbols-outlined text-[15px] text-slate-500 transition-transform group-open/folder:rotate-90"
             >chevron_right</span
           >
           <span class="material-symbols-outlined text-[15px] text-blue-400">folder</span>
           <span class="min-w-0 flex-1 truncate">{{ node.name }}</span>
-          <span class="hidden shrink-0 items-center group-hover/row:flex">
+          <span class="absolute top-1/2 right-1 hidden -translate-y-1/2 items-center rounded bg-[#131a2b] group-hover/row:flex">
             <button class="rounded p-0.5 text-slate-500 hover:text-white" title="重命名" @click.stop.prevent="rename(project, node)">
               <span class="material-symbols-outlined text-[14px]">edit</span>
             </button>
@@ -79,29 +120,32 @@ async function remove(project: string, node: ScriptNode): Promise<void> {
           <FileTree :nodes="node.children ?? []" :project="project" />
         </div>
       </details>
-      <div v-else class="group/file flex items-center rounded-md pr-1 hover:bg-white/5" :class="active(project, node.path) ? 'bg-primary/15' : ''">
+      <div
+        v-else
+        class="group/file relative flex h-7 items-center rounded-md hover:bg-white/5"
+        :class="active(project, node.path) ? 'bg-primary/15' : ''"
+        draggable="true"
+        @dragstart="dragStart($event, project, node)"
+        @dragend="scripts.endDrag()"
+        @dragover="dragOver($event, project, scripts.parentOf(node.path))"
+        @drop="drop($event, project, scripts.parentOf(node.path))"
+      >
         <button
-          class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left font-code text-xs"
+          class="flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left font-code text-xs"
           :class="active(project, node.path) ? 'text-blue-300' : 'text-slate-400 group-hover/file:text-slate-200'"
           @click="open(project, node.path)"
         >
           <span class="material-symbols-outlined text-[14px] text-blue-300/80">{{ icon(node) }}</span>
           <span class="min-w-0 truncate">{{ node.name }}</span>
         </button>
-        <button
-          class="hidden shrink-0 rounded p-0.5 text-slate-500 hover:text-white group-hover/file:block"
-          title="重命名"
-          @click="rename(project, node)"
-        >
-          <span class="material-symbols-outlined text-[14px]">edit</span>
-        </button>
-        <button
-          class="hidden shrink-0 rounded p-0.5 text-slate-500 hover:text-red-400 group-hover/file:block"
-          title="删除"
-          @click="remove(project, node)"
-        >
-          <span class="material-symbols-outlined text-[14px]">delete</span>
-        </button>
+        <span class="absolute top-1/2 right-1 hidden -translate-y-1/2 items-center rounded bg-[#131a2b] group-hover/file:flex">
+          <button class="rounded p-0.5 text-slate-500 hover:text-white" title="重命名" @click="rename(project, node)">
+            <span class="material-symbols-outlined text-[14px]">edit</span>
+          </button>
+          <button class="rounded p-0.5 text-slate-500 hover:text-red-400" title="删除" @click="remove(project, node)">
+            <span class="material-symbols-outlined text-[14px]">delete</span>
+          </button>
+        </span>
       </div>
     </div>
   </div>

@@ -1,0 +1,152 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import type { TaskLogLevel, TaskLogLine } from '@shared/types'
+import { hms } from '@/services/taskFormat'
+import { useTasksStore } from '@/stores/tasks'
+
+const props = defineProps<{ taskId: string; serial: string | null }>()
+defineEmits<{ clearFocus: [] }>()
+
+const tasks = useTasksStore()
+
+interface Row {
+  serial: string
+  line: TaskLogLine
+}
+
+const MAX_ROWS = 5000
+const VISIBLE_ROWS = 1500
+
+const rows = ref<Row[]>([])
+const level = ref<'all' | 'warn' | 'error'>('all')
+const query = ref('')
+const follow = ref(true)
+const box = ref<HTMLElement | null>(null)
+
+async function reload(): Promise<void> {
+  const id = props.taskId
+  const loaded = await window.scrctl.tasks.logs(id)
+  if (id === props.taskId) rows.value = loaded
+}
+
+let unsubscribe: (() => void) | null = null
+onMounted(() => {
+  void reload()
+  unsubscribe = window.scrctl.tasks.onLog((event) => {
+    if (event.taskId !== props.taskId) return
+    rows.value.push({ serial: event.serial, line: event.line })
+    if (rows.value.length > MAX_ROWS) rows.value.splice(0, rows.value.length - MAX_ROWS)
+  })
+})
+onUnmounted(() => unsubscribe?.())
+
+// a new start of a device replaces its old log in the engine, so the list is loaded again
+const generation = computed(() =>
+  tasks
+    .runsOf(props.taskId)
+    .map((r) => `${r.serial}:${r.batchId}`)
+    .join(',')
+)
+watch(() => [props.taskId, generation.value], () => void reload())
+
+const visible = computed(() => {
+  const q = query.value.trim()
+  const out = rows.value.filter(({ serial, line }) => {
+    if (props.serial && serial !== props.serial) return false
+    if (level.value === 'warn' && line.level !== 'w' && line.level !== 'e') return false
+    if (level.value === 'error' && line.level !== 'e') return false
+    return !q || line.text.includes(q)
+  })
+  return out.slice(-VISIBLE_ROWS)
+})
+
+watch(
+  () => visible.value.length,
+  async () => {
+    if (!follow.value) return
+    await nextTick()
+    if (box.value) box.value.scrollTop = box.value.scrollHeight
+  }
+)
+
+function onScroll(): void {
+  const el = box.value
+  if (el && !follow.value && el.scrollTop + el.clientHeight >= el.scrollHeight - 4) follow.value = true
+}
+
+const LEVEL_CLASS: Record<TaskLogLevel, string> = { sys: 'text-slate-600', i: 'text-slate-300', w: 'text-amber-300', e: 'text-red-400' }
+const LEVEL_TAG: Record<TaskLogLevel, string> = { sys: '--', i: 'I', w: 'W', e: 'E' }
+
+const focusLabel = computed(() => {
+  if (!props.serial) return '全部设备'
+  const d = tasks.deviceLabel(props.serial)
+  return d.number !== null ? `${d.name} #${d.number}` : d.name
+})
+
+function numberOf(serial: string): string {
+  const d = tasks.deviceLabel(serial)
+  return d.number !== null ? `#${d.number}` : serial
+}
+</script>
+
+<template>
+  <div class="flex min-h-0 flex-[10] flex-col bg-[#080B14]">
+    <div class="flex shrink-0 items-center justify-between gap-3 border-b border-white/5 px-5 py-2 whitespace-nowrap">
+      <div class="flex min-w-0 items-center gap-3">
+        <span class="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
+          <span class="material-symbols-outlined text-base">terminal</span>日志
+        </span>
+        <span class="truncate rounded-md bg-white/5 px-2 py-0.5 text-[11px] text-slate-300">{{ focusLabel }}</span>
+        <button v-if="serial" class="text-[11px] text-blue-400 hover:underline" @click="$emit('clearFocus')">查看全部设备</button>
+      </div>
+      <div class="flex items-center gap-2 text-[11px]">
+        <div class="flex items-center gap-0.5 rounded-md bg-white/5 p-0.5 font-bold">
+          <button
+            v-for="item in [
+              { key: 'all', label: '全部' },
+              { key: 'warn', label: '警告' },
+              { key: 'error', label: '错误' }
+            ] as const"
+            :key="item.key"
+            class="rounded px-2 py-0.5"
+            :class="level === item.key ? 'bg-white/15 text-white' : 'text-slate-500 hover:text-slate-300'"
+            @click="level = item.key"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+        <div class="relative">
+          <span class="material-symbols-outlined absolute top-1/2 left-1.5 -translate-y-1/2 text-sm text-slate-500">search</span>
+          <input
+            v-model="query"
+            placeholder="过滤日志"
+            class="w-32 rounded-md border border-white/10 bg-white/5 py-1 pr-2 pl-6 text-[11px] outline-none focus:ring-1 focus:ring-primary"
+          />
+        </div>
+        <button
+          class="flex items-center gap-1 rounded-md px-2 py-1 font-bold hover:bg-white/5"
+          :class="follow ? 'text-blue-400' : 'text-slate-500'"
+          title="新日志出现时自动滚到底部"
+          @click="follow = !follow"
+        >
+          <span class="material-symbols-outlined text-sm">vertical_align_bottom</span>跟随
+        </button>
+        <button
+          class="flex items-center gap-1 rounded-md px-2 py-1 font-bold text-slate-400 hover:bg-white/5 hover:text-white"
+          @click="tasks.exportLog(taskId, serial ?? undefined)"
+        >
+          <span class="material-symbols-outlined text-sm">download</span>导出
+        </button>
+      </div>
+    </div>
+    <div ref="box" class="custom-scrollbar min-h-0 flex-1 overflow-auto px-5 py-2 font-code text-[11px] leading-5 select-text" @scroll="onScroll">
+      <div v-for="(row, i) in visible" :key="i" class="flex gap-3" :class="LEVEL_CLASS[row.line.level]">
+        <span class="shrink-0 text-slate-600">{{ hms(row.line.time) }}</span>
+        <span v-if="!serial" class="w-12 shrink-0 text-slate-500">{{ numberOf(row.serial) }}</span>
+        <span class="w-3 shrink-0 font-bold">{{ LEVEL_TAG[row.line.level] }}</span>
+        <span class="break-all">{{ row.line.text }}</span>
+      </div>
+      <p v-if="!visible.length" class="py-6 text-center text-slate-600">暂无日志</p>
+    </div>
+  </div>
+</template>

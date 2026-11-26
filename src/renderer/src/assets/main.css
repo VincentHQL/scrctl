@@ -66,6 +66,29 @@
   display: flex;
 }
 
+/* moving stripes on the progress bar of running tasks */
+@keyframes bar-run {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 24px 0;
+  }
+}
+.bar-run {
+  background-image: linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.18) 25%,
+    transparent 25%,
+    transparent 50%,
+    rgba(255, 255, 255, 0.18) 50%,
+    rgba(255, 255, 255, 0.18) 75%,
+    transparent 75%
+  );
+  background-size: 24px 24px;
+  animation: bar-run 1s linear infinite;
+}
+
 /* script studio: keep labels and icons on one line instead of squeezing them */
 .studio .material-symbols-outlined {
   flex-shrink: 0;
@@ -82,4 +105,141 @@ summary {
 }
 summary::-webkit-details-marker {
   display: none;
+}
+
+/*
+ * Colour schemes.
+ * The interface is written with the dark palette (slate scale, `white` with alpha tints and a few
+ * hard-coded surfaces). Light mode keeps the same class names and remaps the palette here:
+ * the slate scale is inverted, `white` becomes the text colour so the alpha tints flip with it,
+ * and the hard-coded surfaces get explicit light colours.
+ */
+:root {
+  color-scheme: dark;
+
+  /* script editor (see components/studio/editorTheme.ts) */
+  --ed-bg: #0b0f1a;
+  --ed-fg: #e2e8f0;
+  --ed-gutter: #64748b;
+  --ed-gutter-active: #93c5fd;
+  --ed-caret: #93c5fd;
+  --ed-selection: rgba(30, 64, 175, 0.35);
+  --ed-line: rgba(255, 255, 255, 0.04);
+  --ed-keyword: #60a5fa;
+  --ed-string: #10b981;
+  --ed-comment: #64748b;
+  --ed-number: #fbbf24;
+  --ed-function: #93c5fd;
+  --ed-property: #cbd5e1;
+  --ed-operator: #94a3b8;
+  --ed-variable: #e2e8f0;
+}
+
+html.theme-light {
+  color-scheme: light;
+
+  --color-background-dark: #f4f6fb;
+  --color-panel-dark: rgba(255, 255, 255, 0.8);
+  --color-white: #0f172a;
+
+  --color-slate-100: #0f172a;
+  --color-slate-200: #1e293b;
+  --color-slate-300: #334155;
+  --color-slate-400: #475569;
+  --color-slate-500: #64748b;
+  --color-slate-600: #94a3b8;
+  --color-slate-700: #cbd5e1;
+  --color-slate-800: #e2e8f0;
+  --color-slate-900: #eef2f7;
+  --color-slate-950: #f8fafc;
+
+  /* coloured text needs more contrast on a light surface */
+  --color-blue-300: #1d4ed8;
+  --color-blue-400: #2563eb;
+  --color-emerald-400: #059669;
+  --color-red-300: #b91c1c;
+  --color-red-400: #dc2626;
+  --color-amber-300: #b45309;
+  --color-accent-success: #059669;
+
+  --ed-bg: #ffffff;
+  --ed-fg: #0f172a;
+  --ed-gutter: #94a3b8;
+  --ed-gutter-active: #1d4ed8;
+  --ed-caret: #1d4ed8;
+  --ed-selection: rgba(59, 130, 246, 0.22);
+  --ed-line: rgba(15, 23, 42, 0.04);
+  --ed-keyword: #1d4ed8;
+  --ed-string: #047857;
+  --ed-comment: #94a3b8;
+  --ed-number: #b45309;
+  --ed-function: #2563eb;
+  --ed-property: #334155;
+  --ed-operator: #475569;
+  --ed-variable: #0f172a;
+}
+
+html.theme-light .bg-\[\#080B14\] {
+  background-color: #e8edf5;
+}
+html.theme-light .bg-\[\#0c101c\] {
+  background-color: #eef2f8;
+}
+html.theme-light .bg-\[\#0f1422\],
+html.theme-light .bg-\[\#0d1220\] {
+  background-color: #ffffff;
+}
+html.theme-light .bg-\[\#131929\] {
+  background-color: #f8fafc;
+}
+html.theme-light .bg-\[\#0f1422\]\/85 {
+  background-color: rgba(255, 255, 255, 0.85);
+}
+/* the stream popout is a dark surface even in light mode, its floating menu stays dark too */
+html.theme-light .bg-\[\#1c1f2a\]\/90:not(.surface-dark *) {
+  background-color: rgba(255, 255, 255, 0.9);
+}
+html.theme-light .bg-\[\#2a2d3a\]\/80:not(.surface-dark *) {
+  background-color: rgba(255, 255, 255, 0.8);
+}
+html.theme-light .from-\[\#0d1220\],
+html.theme-light .via-\[\#0d1220\] {
+  --tw-gradient-from: #e8edf5;
+  --tw-gradient-via: #e8edf5;
+}
+html.theme-light .glass-effect {
+  background-color: rgba(244, 246, 251, 0.8);
+}
+html.theme-light .bg-white {
+  background-color: #ffffff;
+}
+
+/* solid coloured buttons keep white text */
+html.theme-light
+  :is(.bg-primary, .bg-blue-500, .bg-blue-600, .bg-blue-700, .bg-red-500, .bg-red-600, .bg-emerald-500, .bg-accent-success) {
+  color: #ffffff;
+}
+/* text over photos and dark overlays stays white */
+html.theme-light [class*='bg-black/'] {
+  color: #ffffff;
+}
+
+/* media surfaces (device tiles, stream overlays) stay dark: they sit on photos and video */
+html.theme-light .surface-dark {
+  --color-white: #ffffff;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #0f172a;
+  --color-slate-950: #020617;
+  --color-blue-400: #60a5fa;
+  --color-emerald-400: #34d399;
+  --color-red-400: #f87171;
+  --color-accent-success: #10b981;
+  color-scheme: dark;
 }

@@ -39,7 +39,7 @@ function toggleSync(): void {
   ui.notify(sync.enabled ? `屏幕同步已开启,${selection.count} 台设备跟随操作` : '屏幕同步已关闭')
 }
 
-function openPage(page: 'tasks' | 'scripts'): void {
+function openPage(page: 'tasks' | 'scripts' | 'assistant'): void {
   void window.scrctl.windows.openPage(page)
 }
 
@@ -53,6 +53,8 @@ const groupButton =
   'flex items-center gap-1 px-3 py-1.5 rounded-md hover:bg-white/10 text-xs font-bold transition-colors text-slate-300'
 const selectClass =
   'bg-white/5 border border-white/10 rounded-lg text-xs font-bold py-2 pl-3 pr-8 focus:ring-1 focus:ring-primary outline-none'
+// the select's width follows its longest option, so cap it and clip long version labels
+const osSelectClass = `${selectClass} min-w-0 max-w-36 truncate`
 </script>
 
 <template>
@@ -61,7 +63,7 @@ const selectClass =
       <div class="flex flex-col">
         <span class="mb-1 text-[10px] font-bold text-slate-500">基础控制</span>
         <div class="flex items-center gap-1.5 rounded-lg bg-white/5 p-1">
-          <button :class="groupButton" @click="toggleSelectAll">
+          <button :class="[groupButton, 'w-24 shrink-0 justify-center whitespace-nowrap']" @click="toggleSelectAll">
             <span class="material-symbols-outlined text-sm">{{ allSelected ? 'deselect' : 'check_box' }}</span>
             {{ allSelected ? '取消全选' : '全选' }}
           </button>
@@ -120,6 +122,9 @@ const selectClass =
           <button :class="[groupButton, 'hover:text-white']" @click="openPage('scripts')">
             <span class="material-symbols-outlined text-sm text-blue-400">code</span> 脚本库
           </button>
+          <button :class="[groupButton, 'hover:text-white']" @click="openPage('assistant')">
+            <span class="material-symbols-outlined text-sm text-blue-400">auto_awesome</span> AI 助手
+          </button>
         </div>
       </div>
     </div>
@@ -158,7 +163,7 @@ const selectClass =
           </option>
         </select>
 
-        <select v-model="filters.osVersion" :class="selectClass">
+        <select v-model="filters.osVersion" :class="osSelectClass">
           <option value="all">系统版本: 全部</option>
           <option v-for="v in filters.osVersions" :key="v" :value="v">Android {{ v }}</option>
         </select>

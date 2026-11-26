@@ -3,7 +3,11 @@ export class TaskQueue {
   private running = 0
   private readonly waiting: (() => void)[] = []
 
-  constructor(private readonly concurrency: number) {}
+  private readonly concurrency: number
+
+  constructor(concurrency: number) {
+    this.concurrency = concurrency
+  }
 
   get pending(): number {
     return this.waiting.length

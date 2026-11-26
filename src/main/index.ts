@@ -12,10 +12,15 @@ import { runBatch } from './batch'
 import { DeviceManager } from './devices'
 import { StreamManager } from './scrcpy/manager'
 import { startStatsSampler } from './system'
+import { demoTasks } from './tasks/demo'
+import { registerTaskIpc } from './tasks/ipc'
+import { TaskManager } from './tasks/manager'
+import { MockRunner, UnavailableRunner } from './tasks/runner'
 
 const devices = new DeviceManager()
 const streams = new StreamManager()
 let scripts!: ScriptLibrary
+let tasks!: TaskManager
 let mainWindow: BrowserWindow | null = null
 const popouts = new Map<string, BrowserWindow>()
 const pages = new Map<AppPage, BrowserWindow>()
@@ -95,7 +100,14 @@ function openPopout(serial: string): void {
 
 const PAGE_TITLES: Record<AppPage, string> = {
   tasks: '任务调度',
-  scripts: '脚本库'
+  scripts: '脚本库',
+  assistant: 'AI 助手'
+}
+
+const PAGE_SIZE: Record<AppPage, Electron.BrowserWindowConstructorOptions> = {
+  tasks: { width: 1180, height: 740, minWidth: 960, minHeight: 560 },
+  scripts: { width: 1280, height: 800, minWidth: 960, minHeight: 600 },
+  assistant: { width: 420, height: 720, minWidth: 360, minHeight: 480 }
 }
 
 function openPage(page: AppPage): void {
@@ -104,11 +116,8 @@ function openPage(page: AppPage): void {
     existing.focus()
     return
   }
-  const studio = page === 'scripts'
   const win = createWindow(
-    studio
-      ? { width: 1280, height: 800, minWidth: 960, minHeight: 600, title: PAGE_TITLES[page] }
-      : { width: 960, height: 640, minWidth: 640, minHeight: 420, title: PAGE_TITLES[page] },
+    { ...PAGE_SIZE[page], title: PAGE_TITLES[page] },
     `/page/${page}`
   )
   pages.set(page, win)
@@ -119,6 +128,12 @@ function broadcast(channel: string, payload: unknown): void {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send(channel, payload)
   }
+}
+
+async function showOpen(sender: Electron.WebContents, options: Electron.OpenDialogOptions): Promise<string[]> {
+  const win = BrowserWindow.fromWebContents(sender)
+  const result = await (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options))
+  return result.canceled ? [] : result.filePaths
 }
 
 function registerIpc(): void {
@@ -176,6 +191,31 @@ function registerIpc(): void {
     scripts.remove(String(project), String(target))
   )
   ipcMain.handle(IPC.scriptsDeleteProject, (_e, name: string) => scripts.deleteProject(String(name)))
+  ipcMain.handle(IPC.scriptsRenameProject, (_e, from: string, to: string) =>
+    scripts.renameProject(String(from), String(to))
+  )
+  ipcMain.handle(IPC.scriptsDuplicateProject, (_e, name: string) => scripts.duplicateProject(String(name)))
+  // the main process opens the dialogs itself, so the page never hands over arbitrary disk paths
+  ipcMain.handle(IPC.scriptsImportProject, async (e) => {
+    const picked = await showOpen(e.sender, { title: '导入工程文件夹', properties: ['openDirectory'] })
+    return picked[0] ? scripts.importProject(picked[0]) : null
+  })
+  ipcMain.handle(IPC.scriptsImportFiles, async (e, project: string) => {
+    const picked = await showOpen(e.sender, {
+      title: '导入脚本文件',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: '脚本文件', extensions: ['js', 'json', 'yaml', 'yml', 'txt'] }]
+    })
+    return picked.length ? scripts.importFiles(String(project), picked) : null
+  })
+  ipcMain.handle(IPC.scriptsExportProject, async (e, name: string) => {
+    const picked = await showOpen(e.sender, {
+      title: '选择导出位置',
+      buttonLabel: '导出到此处',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    return picked[0] ? scripts.exportProject(String(name), picked[0]) : null
+  })
 
   ipcMain.handle(IPC.windowPopout, (_e, serial: string) => openPopout(String(serial)))
   ipcMain.handle(IPC.windowPage, (_e, page: AppPage) => openPage(page))
@@ -206,7 +246,24 @@ function registerIpc(): void {
 
 app.whenReady().then(() => {
   scripts = createScriptLibrary(join(app.getPath('userData'), 'scripts'))
+  const mock = process.env.SCRCTL_MOCK === '1'
+  tasks = new TaskManager({
+    // the demo never touches the real task file
+    file: mock ? null : join(app.getPath('userData'), 'tasks.json'),
+    // until a script engine is wired in, only the demo can actually "run" tasks
+    runner: mock ? new MockRunner() : new UnavailableRunner(),
+    // demo devices do not exist in adb, so liveness cannot be judged from it
+    listOnline: async () => (mock ? null : devices.list().filter((d) => d.state === 'online').map((d) => d.serial)),
+    scriptExists: async (project, entry) => mock || (await scripts.readFile(project, entry).then(() => true, () => false))
+  })
+  if (mock) {
+    const demo = demoTasks(new Date())
+    for (const task of demo.tasks) tasks.save(task)
+    tasks.autostartWhenReady(demo.autostart)
+  }
   registerIpc()
+  registerTaskIpc(tasks, broadcast)
+  tasks.start()
   devices.on('changed', (list) => broadcast(IPC.devicesChanged, list))
   devices.start()
   const stopSampler = startStatsSampler(2000, () => streams.takeTraffic(), (stats) =>
@@ -216,6 +273,7 @@ app.whenReady().then(() => {
     stopSampler()
     devices.stop()
     streams.stopAll()
+    tasks.shutdown()
   })
 
   createMainWindow()

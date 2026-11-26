@@ -11,10 +11,18 @@ import type {
   ProbeResult,
   StreamEvent,
   StreamPacket,
+  ScriptImportResult,
   ScriptNode,
   ScriptProject,
   StreamProfile,
-  SystemStats
+  SystemStats,
+  TaskDef,
+  TaskGroupInfo,
+  TaskInput,
+  TaskLogEvent,
+  TaskLogLine,
+  TaskSnapshot,
+  TaskStartResult
 } from './types'
 
 export type Unsubscribe = () => void
@@ -79,6 +87,39 @@ export interface ScrctlApi {
     rename(project: string, from: string, to: string): Promise<void>
     remove(project: string, target: string): Promise<void>
     deleteProject(name: string): Promise<void>
+    renameProject(from: string, to: string): Promise<void>
+    /** Copies the project to `<name>-copy` and resolves to the new name. */
+    duplicateProject(name: string): Promise<string>
+    /** Asks for a folder and imports it as a new project; null when the dialog is cancelled. */
+    importProject(): Promise<ScriptImportResult | null>
+    /** Asks for script files and copies them into the project; null when the dialog is cancelled. */
+    importFiles(project: string): Promise<ScriptImportResult | null>
+    /** Asks for a destination folder and writes the project there; resolves to the new path, or null if cancelled. */
+    exportProject(name: string): Promise<string | null>
+  }
+
+  /** The task engine lives in the main process; every window mirrors its snapshot. */
+  tasks: {
+    snapshot(): Promise<TaskSnapshot>
+    onChange(cb: (snapshot: TaskSnapshot) => void): Unsubscribe
+    onLog(cb: (event: TaskLogEvent) => void): Unsubscribe
+    /** every log line of the task's latest runs, oldest first */
+    logs(taskId: string): Promise<{ serial: string; line: TaskLogLine }[]>
+    /** creates the task, or updates it when `id` is set; rejects with a readable message when invalid */
+    save(input: TaskInput): Promise<TaskDef>
+    remove(id: string): Promise<void>
+    duplicate(id: string): Promise<TaskDef>
+    setScheduleEnabled(id: string, enabled: boolean): Promise<void>
+    /** starts on `serials`, or on the task's own targets; rejects when nothing could be started */
+    run(id: string, serials?: string[]): Promise<TaskStartResult>
+    stop(id: string, serials?: string[]): Promise<void>
+    stopAll(): Promise<void>
+    retryFailed(id: string): Promise<TaskStartResult>
+    clearFinished(id: string): Promise<void>
+    /** tells the scheduler which devices are in which group */
+    syncGroups(groups: Record<string, TaskGroupInfo>): Promise<void>
+    /** asks where to save, resolves to the path or null when cancelled */
+    exportLog(id: string, serial?: string): Promise<string | null>
   }
 
   windows: {
@@ -90,5 +131,10 @@ export interface ScrctlApi {
 
   dialogs: {
     pickFile(options: { title?: string; filters?: { name: string; extensions: string[] }[] }): Promise<string | null>
+  }
+
+  appearance: {
+    /** page zoom of the calling window, 1 = 100% */
+    setZoomFactor(factor: number): void
   }
 }

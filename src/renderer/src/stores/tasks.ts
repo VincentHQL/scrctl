@@ -1,29 +1,203 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { mockTaskNames } from './mock'
+import {
+  isTaskRunActive,
+  type TaskDef,
+  type TaskInput,
+  type TaskRunView,
+  type TaskSnapshot,
+  type TaskStartResult,
+  type TaskView
+} from '@shared/types'
+import { isToday } from '@/services/taskFormat'
+import { useDevicesStore } from './devices'
+import { scriptError } from './scripts'
+import { useUiStore } from './ui'
+
+function emptySnapshot(): TaskSnapshot {
+  return {
+    tasks: [],
+    runs: [],
+    history: [],
+    groups: {},
+    runner: { available: true, simulated: false, message: '' },
+    maxConcurrent: 8
+  }
+}
 
 /**
- * Task state shown on the wall. The scheduling engine lives behind the task window; until it is
- * wired in, the store only carries what the UI needs (running count, current task per device).
+ * Mirror of the task engine in the main process, shared by every window. The engine owns the
+ * state; this store only reads snapshots and sends commands.
  */
 export const useTasksStore = defineStore('tasks', () => {
-  const byDevice = ref<Record<string, string>>({})
-  const runningCount = computed(() => new Set(Object.values(byDevice.value)).size)
+  const snapshot = ref<TaskSnapshot>(emptySnapshot())
+  const ready = ref(false)
+  let started = false
 
-  function setDeviceTask(serial: string, name: string | null): void {
-    if (name) byDevice.value[serial] = name
-    else delete byDevice.value[serial]
-  }
-
-  function taskOf(serial: string): string | null {
-    return byDevice.value[serial] ?? null
-  }
-
-  function seedMock(serials: string[]): void {
-    serials.forEach((serial, i) => {
-      if (i % 3 !== 2) byDevice.value[serial] = mockTaskNames[i % mockTaskNames.length]
+  async function init(): Promise<void> {
+    if (started) return
+    started = true
+    snapshot.value = await window.scrctl.tasks.snapshot()
+    ready.value = true
+    window.scrctl.tasks.onChange((next) => {
+      snapshot.value = next
     })
   }
 
-  return { byDevice, runningCount, setDeviceTask, taskOf, seedMock }
+  const tasks = computed(() => snapshot.value.tasks)
+  const tasksById = computed(() => new Map(tasks.value.map((t) => [t.id, t])))
+  const history = computed(() => snapshot.value.history)
+  const groups = computed(() => snapshot.value.groups)
+  const runner = computed(() => snapshot.value.runner)
+
+  const runsByTask = computed(() => {
+    const map = new Map<string, TaskRunView[]>()
+    for (const run of snapshot.value.runs) {
+      const list = map.get(run.taskId)
+      if (list) list.push(run)
+      else map.set(run.taskId, [run])
+    }
+    return map
+  })
+
+  function runsOf(taskId: string): TaskRunView[] {
+    return runsByTask.value.get(taskId) ?? []
+  }
+
+  function activeCount(taskId: string): number {
+    return runsOf(taskId).filter((r) => isTaskRunActive(r.state)).length
+  }
+
+  /** Name of the task running on a device (the one that is actually running wins over queued ones). */
+  const activeBySerial = computed(() => {
+    const map = new Map<string, { name: string; rank: number }>()
+    for (const run of snapshot.value.runs) {
+      if (!isTaskRunActive(run.state)) continue
+      const rank = run.state === 'running' ? 2 : run.state === 'preparing' ? 1 : 0
+      const current = map.get(run.serial)
+      if (!current || rank > current.rank) map.set(run.serial, { name: tasksById.value.get(run.taskId)?.name ?? run.taskId, rank })
+    }
+    return map
+  })
+
+  function taskOf(serial: string): string | null {
+    return activeBySerial.value.get(serial)?.name ?? null
+  }
+
+  /** Number of tasks that have something running or waiting. */
+  const runningCount = computed(() => new Set(snapshot.value.runs.filter((r) => isTaskRunActive(r.state)).map((r) => r.taskId)).size)
+
+  const stats = computed(() => {
+    const runs = snapshot.value.runs
+    return {
+      running: runs.filter((r) => r.state === 'running' || r.state === 'preparing').length,
+      pending: runs.filter((r) => r.state === 'pending').length,
+      succeededToday: runs.filter((r) => r.state === 'succeeded' && isToday(r.finishedAt)).length,
+      failedToday: runs.filter((r) => r.state === 'failed' && isToday(r.finishedAt)).length
+    }
+  })
+
+  /** The scheduled task that starts next. */
+  const nextScheduled = computed<{ task: TaskView; at: Date } | null>(() => {
+    let best: { task: TaskView; at: Date } | null = null
+    for (const task of tasks.value) {
+      if (!task.nextRunAt) continue
+      const at = new Date(task.nextRunAt)
+      if (!best || at < best.at) best = { task, at }
+    }
+    return best
+  })
+
+  /* ---- commands ---- */
+
+  const ui = useUiStore()
+
+  async function guarded<T>(job: () => Promise<T>): Promise<T | undefined> {
+    try {
+      return await job()
+    } catch (error) {
+      ui.notify(scriptError(error), 'error')
+      return undefined
+    }
+  }
+
+  function startedText(result: TaskStartResult): string {
+    const skipped = result.skipped.length ? `,${result.skipped.length} 台已在运行,已跳过` : ''
+    return `已在 ${result.started.length} 台设备上启动${skipped}`
+  }
+
+  /** Throws a readable error, so the editor can show it next to the form. */
+  async function save(input: TaskInput): Promise<TaskDef> {
+    try {
+      const saved = await window.scrctl.tasks.save(input)
+      snapshot.value = await window.scrctl.tasks.snapshot()
+      return saved
+    } catch (error) {
+      throw new Error(scriptError(error))
+    }
+  }
+
+  async function run(id: string, serials?: string[]): Promise<boolean> {
+    const result = await guarded(() => window.scrctl.tasks.run(id, serials))
+    if (result) ui.notify(startedText(result), 'success')
+    return Boolean(result)
+  }
+
+  async function retryFailed(id: string): Promise<void> {
+    const result = await guarded(() => window.scrctl.tasks.retryFailed(id))
+    if (result) ui.notify(startedText(result), 'success')
+  }
+
+  const stop = (id: string, serials?: string[]): Promise<unknown> => guarded(() => window.scrctl.tasks.stop(id, serials))
+  const stopAll = (): Promise<unknown> => guarded(() => window.scrctl.tasks.stopAll())
+  const clearFinished = (id: string): Promise<unknown> => guarded(() => window.scrctl.tasks.clearFinished(id))
+  const setScheduleEnabled = (id: string, enabled: boolean): Promise<unknown> =>
+    guarded(() => window.scrctl.tasks.setScheduleEnabled(id, enabled))
+
+  async function duplicate(id: string): Promise<TaskDef | undefined> {
+    return guarded(() => window.scrctl.tasks.duplicate(id))
+  }
+
+  async function remove(id: string): Promise<boolean> {
+    return (await guarded(() => window.scrctl.tasks.remove(id).then(() => true))) ?? false
+  }
+
+  async function exportLog(id: string, serial?: string): Promise<void> {
+    const path = await guarded(() => window.scrctl.tasks.exportLog(id, serial))
+    if (path) ui.notify(`日志已导出到 ${path}`, 'success')
+  }
+
+  /** Label used in the task window: model and the stable number, or the serial of a forgotten device. */
+  function deviceLabel(serial: string): { name: string; number: number | null } {
+    const device = useDevicesStore().bySerial.get(serial)
+    return { name: device?.model || serial, number: device?.number ?? null }
+  }
+
+  return {
+    snapshot,
+    ready,
+    tasks,
+    tasksById,
+    history,
+    groups,
+    runner,
+    stats,
+    nextScheduled,
+    runningCount,
+    init,
+    runsOf,
+    activeCount,
+    taskOf,
+    save,
+    run,
+    retryFailed,
+    stop,
+    stopAll,
+    clearFinished,
+    setScheduleEnabled,
+    duplicate,
+    remove,
+    exportLog,
+    deviceLabel
+  }
 })

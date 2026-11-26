@@ -43,7 +43,7 @@ const layoutButton = 'rounded p-1 text-slate-400 transition-colors hover:bg-whit
 </script>
 
 <template>
-  <header class="flex h-10 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-white/5 bg-[#080B14] px-3">
+  <header class="relative z-40 flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/5 bg-[#080B14] px-3">
     <div class="flex min-w-0 items-center gap-2">
       <span class="material-symbols-outlined text-lg text-blue-400">code</span>
       <span class="shrink-0 text-xs font-bold whitespace-nowrap text-white">脚本库</span>

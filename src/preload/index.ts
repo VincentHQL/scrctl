@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'electron'
 import { IPC } from '../shared/ipc'
 import type { ScrctlApi, Unsubscribe } from '../shared/api'
 
@@ -58,7 +58,30 @@ const api: ScrctlApi = {
     createProject: (name) => ipcRenderer.invoke(IPC.scriptsCreateProject, name),
     rename: (project, from, to) => ipcRenderer.invoke(IPC.scriptsRename, project, from, to),
     remove: (project, target) => ipcRenderer.invoke(IPC.scriptsRemove, project, target),
-    deleteProject: (name) => ipcRenderer.invoke(IPC.scriptsDeleteProject, name)
+    deleteProject: (name) => ipcRenderer.invoke(IPC.scriptsDeleteProject, name),
+    renameProject: (from, to) => ipcRenderer.invoke(IPC.scriptsRenameProject, from, to),
+    duplicateProject: (name) => ipcRenderer.invoke(IPC.scriptsDuplicateProject, name),
+    importProject: () => ipcRenderer.invoke(IPC.scriptsImportProject),
+    importFiles: (project) => ipcRenderer.invoke(IPC.scriptsImportFiles, project),
+    exportProject: (name) => ipcRenderer.invoke(IPC.scriptsExportProject, name)
+  },
+
+  tasks: {
+    snapshot: () => ipcRenderer.invoke(IPC.tasksSnapshot),
+    onChange: (cb) => subscribe(IPC.tasksChanged, cb),
+    onLog: (cb) => subscribe(IPC.tasksLog, cb),
+    logs: (taskId) => ipcRenderer.invoke(IPC.tasksLogs, taskId),
+    save: (input) => ipcRenderer.invoke(IPC.tasksSave, input),
+    remove: (id) => ipcRenderer.invoke(IPC.tasksRemove, id),
+    duplicate: (id) => ipcRenderer.invoke(IPC.tasksDuplicate, id),
+    setScheduleEnabled: (id, enabled) => ipcRenderer.invoke(IPC.tasksSetEnabled, id, enabled),
+    run: (id, serials) => ipcRenderer.invoke(IPC.tasksRun, id, serials),
+    stop: (id, serials) => ipcRenderer.invoke(IPC.tasksStop, id, serials),
+    stopAll: () => ipcRenderer.invoke(IPC.tasksStopAll),
+    retryFailed: (id) => ipcRenderer.invoke(IPC.tasksRetryFailed, id),
+    clearFinished: (id) => ipcRenderer.invoke(IPC.tasksClearFinished, id),
+    syncGroups: (groups) => ipcRenderer.invoke(IPC.tasksSyncGroups, groups),
+    exportLog: (id, serial) => ipcRenderer.invoke(IPC.tasksExportLog, id, serial)
   },
 
   windows: {
@@ -69,6 +92,10 @@ const api: ScrctlApi = {
 
   dialogs: {
     pickFile: (options) => ipcRenderer.invoke(IPC.dialogPickFile, options)
+  },
+
+  appearance: {
+    setZoomFactor: (factor) => webFrame.setZoomFactor(factor)
   }
 }
 

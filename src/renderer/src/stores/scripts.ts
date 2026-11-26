@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { ScriptNode, ScriptProject } from '@shared/types'
+import type { ScriptImportResult, ScriptNode, ScriptProject } from '@shared/types'
 import { useUiStore } from '@/stores/ui'
 
 export type LogLevel = 'INFO' | 'SUCCESS' | 'WARNING'
@@ -258,6 +258,36 @@ export const useScriptsStore = defineStore('scripts', () => {
     log('output', 'SUCCESS', `已重命名 ${prev} → ${next}`)
   }
 
+  /** Drag and drop within the tree: what is being dragged, and the folder it is hovering ('' = project root). */
+  const dragSource = ref<{ project: string; path: string } | null>(null)
+  const dropTarget = ref<string | null>(null)
+
+  function parentOf(path: string): string {
+    return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
+  }
+
+  /** A drop is allowed inside the same project, into another folder, and never into the dragged folder itself. */
+  function canDrop(project: string, folder: string): boolean {
+    const source = dragSource.value
+    if (!source || source.project !== project) return false
+    if (parentOf(source.path) === folder) return false
+    return folder !== source.path && !folder.startsWith(`${source.path}/`)
+  }
+
+  function endDrag(): void {
+    dragSource.value = null
+    dropTarget.value = null
+  }
+
+  async function dropInto(project: string, folder: string): Promise<void> {
+    const source = dragSource.value
+    const allowed = canDrop(project, folder)
+    endDrag()
+    if (!source || !allowed) return
+    const name = baseName(source.path)
+    await renamePath(project, source.path, folder ? `${folder}/${name}` : name)
+  }
+
   async function removePath(project: string, path: string): Promise<void> {
     await window.scrctl.scripts.remove(project, path)
     dropTabs(project, path)
@@ -270,6 +300,67 @@ export const useScriptsStore = defineStore('scripts', () => {
     dropTabs(name)
     await load()
     log('output', 'SUCCESS', `已删除工程 ${name}`)
+  }
+
+  /** Copies and exports read from disk, so unsaved edits are saved first, after asking. */
+  async function saveProjectFirst(project: string, action: string): Promise<boolean> {
+    const pending = tabs.value.filter((tab) => tab.project === project && dirty(tab))
+    if (!pending.length) return true
+    const ok = await useUiStore().confirm('保存修改', `${project} 有 ${pending.length} 个文件未保存,先保存再${action}?`)
+    if (!ok) return false
+    for (const tab of pending) await save(tab)
+    return true
+  }
+
+  async function renameProject(from: string, to: string): Promise<void> {
+    const next = to.trim()
+    if (!next || next === from) return
+    await window.scrctl.scripts.renameProject(from, next)
+    const current = activeTab.value
+    for (const tab of tabs.value) {
+      if (tab.project !== from) continue
+      tab.project = next
+      tab.id = tabKey(next, tab.path)
+    }
+    if (current) activeId.value = tabKey(current.project, current.path)
+    if (activeProject.value === from) activeProject.value = next
+    await load()
+    log('output', 'SUCCESS', `已重命名工程 ${from} → ${next}`)
+  }
+
+  /** Resolves to the new name, or null when the user backed out. */
+  async function duplicateProject(name: string): Promise<string | null> {
+    if (!(await saveProjectFirst(name, '复制'))) return null
+    const copy = await window.scrctl.scripts.duplicateProject(name)
+    await load()
+    activeProject.value = copy
+    log('output', 'SUCCESS', `已复制工程 ${name} → ${copy}`)
+    return copy
+  }
+
+  /** Resolves to null when the dialog was cancelled. */
+  async function importProject(): Promise<ScriptImportResult | null> {
+    const result = await window.scrctl.scripts.importProject()
+    if (!result) return null
+    await load()
+    activeProject.value = result.name
+    log('output', 'SUCCESS', `已导入工程 ${result.name}(${result.imported} 个文件,跳过 ${result.skipped} 项)`)
+    return result
+  }
+
+  async function importFiles(project: string): Promise<ScriptImportResult | null> {
+    const result = await window.scrctl.scripts.importFiles(project)
+    if (!result) return null
+    await refreshTree(project)
+    log('output', 'SUCCESS', `已向 ${project} 导入 ${result.imported} 个文件,跳过 ${result.skipped} 项`)
+    return result
+  }
+
+  async function exportProject(name: string): Promise<string | null> {
+    if (!(await saveProjectFirst(name, '导出'))) return null
+    const path = await window.scrctl.scripts.exportProject(name)
+    if (path) log('output', 'SUCCESS', `已导出工程 ${name} → ${path}`)
+    return path
   }
 
   function runTest(deviceLabel: string): void {
@@ -329,8 +420,19 @@ export const useScriptsStore = defineStore('scripts', () => {
     createFile,
     createFolder,
     renamePath,
+    dragSource,
+    dropTarget,
+    parentOf,
+    canDrop,
+    endDrag,
+    dropInto,
     removePath,
     deleteProject,
+    renameProject,
+    duplicateProject,
+    importProject,
+    importFiles,
+    exportProject,
     runTest,
     showProblems
   }
