@@ -1,75 +1,127 @@
 # scrctl
 
-Android 群控桌面应用:Electron + Vue 3 + TypeScript + Tailwind CSS(electron-vite 构建)。
-主窗口是设备墙,每台设备一路低规格 scrcpy 视频流,参考 [QtScrcpy](../../QtScrcpy) 的设备墙实现。
+在一个桌面窗口里同时查看、操作和管理多台 Android 设备。
 
-## 要求
+scrctl 是一个基于 [scrcpy](https://github.com/Genymobile/scrcpy) 协议的 Android 群控工具,使用 Electron + Vue 3 + TypeScript 开发。它不需要 root,也不需要在设备上安装常驻应用:每台设备通过 adb 临时推送 scrcpy 服务端并建立视频流,在设备墙中实时预览。
 
-- Node.js 20.19+ 或 22.12+
-- `adb` 在 PATH 里,或者通过 `ADB_PATH` 指定;也会查找 `ANDROID_HOME`、`~/Library/Android/sdk` 等常见位置
-- macOS / Windows / Linux
+![scrctl 主窗口](docs/images/mainwindow.png)
 
-## 开发
+## 主要特性
+
+- **设备墙**:所有设备以卡片形式同屏预览。只解码进入视口的设备,离屏设备自动停止转发和解码。
+- **全尺寸投屏**:点击卡片弹出独立窗口,使用 1280 px、8 Mbps、60 fps 的视频流,支持鼠标和键盘操作。
+- **群控**:开启「屏幕同步」后,在一台设备窗口里的触摸、按键和粘贴文本会按比例同步到所有已选设备。
+- **批量操作**:重启、关机、安装和卸载 APK、清理应用数据、上传文件、重连离线设备。
+- **分组与筛选**:自定义设备分组;按关键词(设备 ID、机型、序列号、连接方式)、系统版本、连接状态筛选;支持大图、紧凑和列表三种视图。
+- **脚本库**:浏览、编辑和保存脚本工程,支持 `.js`、`.json`、`.yaml`、`.yml`、`.txt` 文件,编辑器基于 CodeMirror。
+- **资源监控**:状态栏实时显示 CPU、内存和网络流量。
+
+## 环境要求
+
+- **Node.js** 20.19+ 或 22.12+(仅开发和源码构建需要)
+- **adb**:放在 `PATH` 中,或通过环境变量 `ADB_PATH` 指定。未设置时会自动查找 `ANDROID_HOME`、`ANDROID_SDK_ROOT` 和 `~/Library/Android/sdk` 等常见位置。
+- **操作系统**:macOS、Windows 或 Linux
+- **Android 设备**:开启「开发者选项」和「USB 调试」。部分机型(如小米)还需要开启「USB 调试(安全设置)」,否则无法注入触摸和按键事件,开启后需要重启设备。
+
+## 获取安装包
+
+推送 `v*` 格式的 Git tag 后,GitHub Actions 会自动构建三个平台的安装包并创建 [Release](https://github.com/VincentHQL/scrctl/releases):
+
+| 平台 | 安装包 |
+|---|---|
+| macOS | `.dmg`、`.zip`(x64 / arm64) |
+| Windows | NSIS 安装程序 `.exe`、`.zip`(x64) |
+| Linux | `.AppImage`、`.deb`(x64) |
+
+注意:
+
+- 安装包默认未签名。macOS 和 Windows 首次打开时可能被系统拦截,需要手动放行。
+- adb 不随安装包分发,需要用户自行安装。
+- scrctl 的安装包只包含应用本身和 scrcpy 服务端。
+
+## 从源码运行
 
 ```bash
+git clone https://github.com/VincentHQL/scrctl.git
+cd scrctl
 npm install
-npm run dev          # 热更新开发
-SCRCTL_MOCK=1 npm run dev   # 不接设备,用演示数据调界面
-npm run build        # 构建到 out/
-npm start            # 运行构建结果
-npm run typecheck
-npm test             # 协议解析 / 控制消息单元测试
+npm run dev
 ```
 
-## 打包安装包
-
-使用 electron-builder(配置见 `electron-builder.yml`),产物输出到 `dist/`:
+## 使用示例
 
 ```bash
+# 热更新开发
+npm run dev
+
+# 不接真机,使用演示数据调试界面
+SCRCTL_MOCK=1 npm run dev
+
+# 构建到 out/,并运行构建产物
+npm run build
+npm start
+
+# 类型检查和单元测试
+npm run typecheck
+npm test
+
+# 打包安装包(产物输出到 dist/)
 npm run pack          # 只生成未打包的 app 目录,用于快速验证
 npm run dist          # 当前平台的默认安装包
-npm run dist:mac      # dmg + zip (x64 / arm64)
-npm run dist:win      # NSIS 安装程序 + zip (x64)
-npm run dist:linux    # AppImage + deb (x64)
+npm run dist:mac      # dmg + zip(x64 / arm64)
+npm run dist:win      # NSIS 安装程序 + zip(x64)
+npm run dist:linux    # AppImage + deb(x64)
 ```
 
-- 打包脚本固定 `--publish never`,electron-builder 本身不会上传,因此不需要 `GH_TOKEN`(CI 环境下也一样)。
-- 一般需要在对应系统上打对应平台的包(macOS 包只能在 macOS 上构建);仓库带有 GitHub Actions
-  (`.github/workflows/build.yml`),可在三个平台同时构建。
-- 发布流程:先把 `package.json` 的版本号改好并提交,再推送同名 tag,CI 会自动构建三个平台并创建 Release、附上安装包:
+没有真机时,可以用仓库自带的 fake adb 联调。它模拟 adb server 和 scrcpy 服务端,使用 ffmpeg 生成测试画面,并走真实的 scrcpy 4.x 线上格式:
 
-  ```bash
-  npm version 1.0.1 --no-git-tag-version   # 或手动改 package.json
-  git commit -am "release: v1.0.1"
-  git tag v1.0.1
-  git push origin master v1.0.1
-  ```
+```bash
+node tests/e2e/fake-adb.mjs serve &              # 监听 5038
+ANDROID_ADB_SERVER_PORT=5038 ADB_PATH=$PWD/tests/e2e/adb npm run dev
+```
 
-  tag 与 `package.json` 版本不一致时 CI 会直接失败;带 `-` 的 tag(如 `v1.1.0-beta.1`)会标记为预发布。
-  手动触发(workflow_dispatch)只构建、上传 artifact,不创建 Release。
-- `scrcpy-server` 会作为额外资源放进安装包;`adb` 不随包分发,仍需用户本机已安装。
-- 默认使用 Electron 图标。要自定义,把 `icon.icns`(mac)、`icon.ico`(win)、`icon.png`(linux,512×512 以上)放到 `build/` 目录即可。
-- 未签名的 macOS / Windows 包首次打开会被系统拦截;需要正式分发时配置 `CSC_LINK` / `CSC_KEY_PASSWORD`(以及 macOS 公证)。
+控制消息会以十六进制追加到系统临时目录下的 `scrctl-fake/control-<serial>.log`。
 
-若 Electron 二进制下载失败,可设置国内镜像后重试:
+## 使用提示
+
+- 设备墙的缩略图使用 640 px、1 Mbps、15 fps 的低规格流,以 5 fps 重绘。点击卡片即可打开全尺寸窗口。
+- 卡片滚出视口后会停止转发和解码。回到视口时会重建解码器,并通过控制通道请求设备立即补发配置包和关键帧,避免花屏。
+- 屏幕同步只会转发到已经有视频流的设备。卸载、清理等 adb 操作不需要视频流。
+- 视频流启动和批量 adb 任务各自最多并发 8 个。设备较多时启动会排队,属于正常现象。
+- 分组和设备编号保存在渲染进程的 `localStorage` 中。
+
+## 常见问题
+
+**下载 Electron 失败**
+
+国内网络可以设置镜像后重新构建 Electron:
 
 ```bash
 export ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
 npm rebuild electron
 ```
 
-若报 `Cannot read properties of undefined (reading 'whenReady')`,通常是环境变量 `ELECTRON_RUN_AS_NODE=1` 导致,脚本已自动清除。
+**报错 `Cannot read properties of undefined (reading 'whenReady')`**
 
-## 项目结构
+通常是环境变量 `ELECTRON_RUN_AS_NODE=1` 导致的。`dev`、`start` 等脚本已经自动清除该变量,如果仍然出现,请检查 shell 环境。
+
+## 设计说明
+
+- **协议**:主进程实现 scrcpy 4.x 的视频 socket 协议解析(`src/main/scrcpy/demux.ts`),通过 `adb forward` 连接设备上的服务端。
+- **解码**:渲染进程使用 WebCodecs `VideoDecoder` 解码,再画到 canvas 上。
+- **设备墙策略**:参考 [QtScrcpy](https://github.com/barry-ran/QtScrcpy) 的 `DeviceTile`、`DeviceGridWidget` 和群控实现。
+- **性能**:在 Apple Silicon、Electron 35 上用合成流回放 100 路解码器,每路都能跟上 15 fps 的输入,没有出现卡顿帧。真机码流更复杂,实际占用可以用 `SCRCTL_BENCH=20,50,100 npm start` 对照测试。
+
+### 项目结构
 
 ```
 src/
-  main/                 主进程
-    index.ts            窗口、IPC
+  main/                 主进程:窗口、IPC、adb、批量操作、脚本库
+    index.ts            窗口与 IPC
     adb.ts              adb 定位与调用、track-devices(smart socket)
     devices.ts          设备列表与机型属性
     batch.ts            批量 adb 操作(重启、关机、安装、卸载、清理、上传、重连)
-    scripts.ts          脚本库:工程和文件读写,保存在 userData/scripts
+    scripts.ts          脚本工程读写,保存在 userData/scripts
     queue.ts            并发受限的任务队列
     system.ts           CPU / 内存采样
     scrcpy/
@@ -80,60 +132,43 @@ src/
   preload/index.ts      只暴露窄接口 window.scrctl
   shared/               主进程、preload、渲染进程共用的类型和常量
   renderer/src/
-    views/              MainView(设备墙)、PopoutView(全尺寸窗口)、BenchView(解码压测)
-    components/         Sidebar、GroupItem、Toolbar、DeviceGrid、DeviceTile、StatusBar、对话框、studio(脚本编辑器)
-    stores/             Pinia:devices、groups、filters、selection、tasks、sync、ui、system
+    views/              MainView(设备墙)、PopoutView(全尺寸窗口)、ScriptStudioView(脚本编辑器)、BenchView(解码压测)
+    components/         侧边栏、工具栏、设备墙、对话框、studio(脚本编辑器)
+    stores/             Pinia 状态:devices、groups、filters、selection、sync、tasks、ui、system 等
     services/           h264(WebCodecs 解码)、streams、wall(设备墙策略)、actions、bench
-resources/scrcpy-server scrcpy 服务端(版本 4.1,来自 QtScrcpy)
-tests/                  单元测试;tests/e2e 里有无需真机的 fake adb
-ui/main.html            界面原型(设计稿)
+resources/scrcpy-server scrcpy 服务端(4.1,来自 QtScrcpy)
+tests/                  单元测试;tests/e2e 中是无需真机的 fake adb
 ```
-
-## 设备墙策略
-
-对应 QtScrcpy 的 `DeviceTile` / `DeviceGridWidget` / `Dialog`:
-
-- 墙里的流用小规格:`maxSize=640`、`1 Mbps`、`15 fps`(`src/shared/types.ts` 的 `PROFILES`),点击卡片弹出的窗口用 `1280 / 8 Mbps / 60 fps` 的独立流。
-- 缩略图 5 fps 重绘,多余的解码帧立即丢弃(`services/wall.ts`)。
-- 只有进入视口(`IntersectionObserver`,留 120px 余量)的卡片才解码。离屏、窗口最小化或隐藏时,主进程不再转发该流的数据,解码器销毁;回到视口时重新建解码器,并通过控制通道发 `RESET_VIDEO` 让设备立刻补发配置包和关键帧,避免花屏。
-- 流的启动经队列限制并发为 8,批量 adb 任务同样限并发 8(`kMaxConcurrentStarts` / `kMaxConcurrentAdbJobs`)。
-- 群控:开启「屏幕同步」后,在弹出窗口里的触摸、按键、粘贴文本会同步到所有已选设备(坐标按比例换算,等同 QtScrcpy 的 `GroupController`)。
-
-## 解码方案结论(PoC)
-
-选方案 A:主进程实现 scrcpy 协议,渲染进程用 WebCodecs `VideoDecoder` 解码后画到 canvas。
-
-没有真机时可以跑合成压测(合成 360x640 / 15fps H.264 流,回放给 N 个解码器,缩略图按 5 fps 重绘):
-
-```bash
-SCRCTL_BENCH=20,50,100 npm start
-```
-
-Apple Silicon、Electron 35 上的结果(软件解码和硬件解码各跑 8 秒):
-
-| 解码器数量 | 平均 fps | 最低 fps | 错误 | 卡顿帧(>50ms) |
-|---|---|---|---|---|
-| 20 | 13.7 | 12.9 | 0 | 0 |
-| 50 | 13.7 | 12.9 | 0 | 0 |
-| 100 | 13.7 | 12.9 | 0 | 0 |
-
-软件和硬件两种模式结果一致:每路都跟上了 15 fps 的输入(统计时间里含起始等待关键帧,所以略低于 15),界面帧间隔平均 8.3 ms,没有卡顿。100 路并发没有触发硬件解码会话上限。因此不需要退到方案 B(FFmpeg 子进程)。墙里的卡片使用软件解码(小分辨率下开销很小,不占硬件会话),弹出窗口使用硬件解码。
-
-这是合成流的结果,真机码流的复杂度更高。接入大量真机后,用 `SCRCTL_BENCH` 的结果对照实际 CPU 占用。
-
-## 不接真机的联调
-
-`tests/e2e/fake-adb.mjs` 模拟 adb server 和 scrcpy server(用 ffmpeg 生成测试画面,走真实的 scrcpy 4.x 线上格式):
-
-```bash
-node tests/e2e/fake-adb.mjs serve &       # 监听 5038
-ANDROID_ADB_SERVER_PORT=5038 ADB_PATH=$PWD/tests/e2e/adb npm run dev
-```
-
-控制消息会以十六进制追加到系统临时目录下 `scrctl-fake/control-<serial>.log`。
 
 ## 已知限制
 
-- 任务调度窗口目前是占位页。脚本库可以编辑并保存到本地,脚本运行和 AI 助手尚未接入。
-- 分组和设备编号保存在渲染进程的 `localStorage`。
-- 屏幕同步只转发到已经有墙流的设备;卸载、清理等 adb 操作不需要流。
+- 任务调度中心目前是占位页。脚本可以编辑并保存到本地,脚本运行和 AI 助手尚未接入。
+- 分组和设备编号只保存在渲染进程的 `localStorage` 中。
+- 屏幕同步只转发到已经有视频流的设备。
+- 安装包未做代码签名和 macOS 公证。
+
+## 维护者:发布新版本
+
+先修改 `package.json` 中的版本号并提交,再推送同名 tag。CI 会检查 tag 与版本号是否一致,不一致会直接失败:
+
+```bash
+npm version 1.0.1 --no-git-tag-version   # 或手动修改 package.json
+git commit -am "release: v1.0.1"
+git tag v1.0.1
+git push origin master v1.0.1
+```
+
+带 `-` 的 tag(如 `v1.1.0-beta.1`)会被标记为预发布。手动触发 workflow_dispatch 只会构建并上传 artifact,不会创建 Release。
+
+## 反馈
+
+遇到问题或有功能建议,请到 [Issues](https://github.com/VincentHQL/scrctl/issues) 提交。反馈前请先确认 adb 能识别设备(`adb devices` 显示为 `device`)。
+
+## 致谢
+
+- [scrcpy](https://github.com/Genymobile/scrcpy):Android 投屏与控制的协议和服务端实现。scrctl 与 scrcpy 官方项目无关联。
+- [QtScrcpy](https://github.com/barry-ran/QtScrcpy):设备墙和群控策略的参考实现。
+
+## 许可证
+
+MIT(见 `package.json`)

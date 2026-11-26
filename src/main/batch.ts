@@ -14,6 +14,19 @@ function safeShellArg(value: string): boolean {
   return /^[\w.\-]+$/.test(value)
 }
 
+/**
+ * Re-establishes a wireless connection. After the network drops, adb keeps the stale transport:
+ * `adb connect` then answers "already connected" without reconnecting, so the old transport is
+ * dropped first. `adb connect` also exits 0 on failure, so the outcome is judged by its message.
+ */
+async function reconnectWifi(address: string): Promise<AdbResult> {
+  await runAdb(['disconnect', address], 15_000)
+  const result = await runAdb(['connect', address], 15_000)
+  const message = (result.stdout || result.stderr).trim()
+  const ok = result.code === 0 && /connected/i.test(message) && !/cannot|failed/i.test(message)
+  return ok ? result : { ...result, code: 1, stderr: message || `failed to connect to ${address}` }
+}
+
 function execute(serial: string, req: BatchRequest): Promise<AdbResult> {
   switch (req.action) {
     case 'reboot':
@@ -22,7 +35,7 @@ function execute(serial: string, req: BatchRequest): Promise<AdbResult> {
       return runAdbShell(serial, 'reboot -p', 30_000)
     case 'reconnect':
       return serial.includes(':')
-        ? runAdb(['connect', serial], 15_000)
+        ? reconnectWifi(serial)
         : runAdb(['-s', serial, 'reconnect'], 15_000)
     case 'clean':
       return runAdbShell(serial, 'pm trim-caches 128G; am kill-all', 60_000)
