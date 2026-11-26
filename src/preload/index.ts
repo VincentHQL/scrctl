@@ -48,6 +48,19 @@ const api: ScrctlApi = {
     onStats: (cb) => subscribe(IPC.systemStats, cb)
   },
 
+  scripts: {
+    list: () => ipcRenderer.invoke(IPC.scriptsList),
+    tree: (project) => ipcRenderer.invoke(IPC.scriptsTree, project),
+    read: (project, file) => ipcRenderer.invoke(IPC.scriptsRead, project, file),
+    write: (project, file, content) => ipcRenderer.invoke(IPC.scriptsWrite, project, file, content),
+    createFile: (project, file) => ipcRenderer.invoke(IPC.scriptsCreateFile, project, file),
+    createFolder: (project, folder) => ipcRenderer.invoke(IPC.scriptsCreateFolder, project, folder),
+    createProject: (name) => ipcRenderer.invoke(IPC.scriptsCreateProject, name),
+    rename: (project, from, to) => ipcRenderer.invoke(IPC.scriptsRename, project, from, to),
+    remove: (project, target) => ipcRenderer.invoke(IPC.scriptsRemove, project, target),
+    deleteProject: (name) => ipcRenderer.invoke(IPC.scriptsDeleteProject, name)
+  },
+
   windows: {
     openPopout: (serial) => ipcRenderer.invoke(IPC.windowPopout, serial),
     openPage: (page) => ipcRenderer.invoke(IPC.windowPage, page),

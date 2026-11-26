@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
+import { createScriptLibrary, ScriptLibrary } from './scripts'
 import { IPC } from '../shared/ipc'
 import type {
   AppPage,
@@ -14,6 +15,7 @@ import { startStatsSampler } from './system'
 
 const devices = new DeviceManager()
 const streams = new StreamManager()
+let scripts!: ScriptLibrary
 let mainWindow: BrowserWindow | null = null
 const popouts = new Map<string, BrowserWindow>()
 const pages = new Map<AppPage, BrowserWindow>()
@@ -84,7 +86,7 @@ function openPopout(serial: string): void {
     return
   }
   const win = createWindow(
-    { width: 420, height: 800, minWidth: 260, minHeight: 400, title: serial },
+    { width: 420, height: 800, minWidth: 240, minHeight: 240, title: serial },
     `/popout/${encodeURIComponent(serial)}`
   )
   popouts.set(serial, win)
@@ -93,7 +95,7 @@ function openPopout(serial: string): void {
 
 const PAGE_TITLES: Record<AppPage, string> = {
   tasks: '任务调度',
-  scripts: '脚本中心'
+  scripts: '脚本库'
 }
 
 function openPage(page: AppPage): void {
@@ -102,8 +104,11 @@ function openPage(page: AppPage): void {
     existing.focus()
     return
   }
+  const studio = page === 'scripts'
   const win = createWindow(
-    { width: 960, height: 640, minWidth: 640, minHeight: 420, title: PAGE_TITLES[page] },
+    studio
+      ? { width: 1280, height: 800, minWidth: 960, minHeight: 600, title: PAGE_TITLES[page] }
+      : { width: 960, height: 640, minWidth: 640, minHeight: 420, title: PAGE_TITLES[page] },
     `/page/${page}`
   )
   pages.set(page, win)
@@ -149,13 +154,43 @@ function registerIpc(): void {
     streams.setGroupSync(Boolean(enabled), Array.isArray(serials) ? serials.map(String) : [])
   )
 
+  ipcMain.handle(IPC.scriptsList, () => scripts.listProjects())
+  ipcMain.handle(IPC.scriptsTree, (_e, project: string) => scripts.readTree(String(project)))
+  ipcMain.handle(IPC.scriptsRead, (_e, project: string, file: string) =>
+    scripts.readFile(String(project), String(file))
+  )
+  ipcMain.handle(IPC.scriptsWrite, (_e, project: string, file: string, content: string) =>
+    scripts.writeFile(String(project), String(file), String(content))
+  )
+  ipcMain.handle(IPC.scriptsCreateFile, (_e, project: string, file: string) =>
+    scripts.createFile(String(project), String(file))
+  )
+  ipcMain.handle(IPC.scriptsCreateFolder, (_e, project: string, folder: string) =>
+    scripts.createFolder(String(project), String(folder))
+  )
+  ipcMain.handle(IPC.scriptsCreateProject, (_e, name: string) => scripts.createProject(String(name)))
+  ipcMain.handle(IPC.scriptsRename, (_e, project: string, from: string, to: string) =>
+    scripts.rename(String(project), String(from), String(to))
+  )
+  ipcMain.handle(IPC.scriptsRemove, (_e, project: string, target: string) =>
+    scripts.remove(String(project), String(target))
+  )
+  ipcMain.handle(IPC.scriptsDeleteProject, (_e, name: string) => scripts.deleteProject(String(name)))
+
   ipcMain.handle(IPC.windowPopout, (_e, serial: string) => openPopout(String(serial)))
   ipcMain.handle(IPC.windowPage, (_e, page: AppPage) => openPage(page))
   ipcMain.handle(IPC.windowAspect, (e, ratio: number, extraHeight: number) => {
     const r = Number(ratio)
     const extra = Math.max(0, Number(extraHeight) || 0)
     if (!Number.isFinite(r) || r <= 0) return
-    BrowserWindow.fromWebContents(e.sender)?.setAspectRatio(r, { width: 0, height: extra })
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (!win) return
+    win.setAspectRatio(r, { width: 0, height: extra })
+    // a fixed minimum height would fight the locked ratio (e.g. landscape devices), so derive it from the ratio
+    const [w, h] = win.getSize()
+    const [cw, ch] = win.getContentSize()
+    const minContentWidth = 240
+    win.setMinimumSize(minContentWidth + (w - cw), Math.round(minContentWidth / r) + extra + (h - ch))
   })
   ipcMain.handle(
     IPC.dialogPickFile,
@@ -170,6 +205,7 @@ function registerIpc(): void {
 }
 
 app.whenReady().then(() => {
+  scripts = createScriptLibrary(join(app.getPath('userData'), 'scripts'))
   registerIpc()
   devices.on('changed', (list) => broadcast(IPC.devicesChanged, list))
   devices.start()

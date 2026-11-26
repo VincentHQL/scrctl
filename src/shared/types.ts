@@ -96,6 +96,21 @@ export interface SystemStats {
 
 export type AppPage = 'tasks' | 'scripts'
 
+/** A script project directory under the scripts library root. */
+export interface ScriptProject {
+  name: string
+}
+
+export type ScriptNodeKind = 'file' | 'folder'
+
+/** A file or folder inside a script project. `path` is relative to the project, using `/`. */
+export interface ScriptNode {
+  name: string
+  path: string
+  kind: ScriptNodeKind
+  children?: ScriptNode[]
+}
+
 export interface AdbStatus {
   running: boolean
   port: number

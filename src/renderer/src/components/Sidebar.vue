@@ -82,7 +82,7 @@ async function addGroup(): Promise<void> {
 
     <div class="mt-auto space-y-4 border-t border-white/5 p-4">
       <div class="flex items-center justify-around px-2 text-slate-500">
-        <button class="transition-colors hover:text-white" title="设置" @click="ui.notify('设置页面尚未实现')">
+        <button class="transition-colors hover:text-white" title="系统设置" @click="ui.settingsOpen = true">
           <span class="material-symbols-outlined text-xl">settings</span>
         </button>
       </div>

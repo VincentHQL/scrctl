@@ -4,6 +4,7 @@ import AddDeviceDialog from '@/components/AddDeviceDialog.vue'
 import DeviceGrid from '@/components/DeviceGrid.vue'
 import DeviceInfoDialog from '@/components/DeviceInfoDialog.vue'
 import PromptDialog from '@/components/PromptDialog.vue'
+import SettingsDialog from '@/components/SettingsDialog.vue'
 import Sidebar from '@/components/Sidebar.vue'
 import StatusBar from '@/components/StatusBar.vue'
 import Toolbar from '@/components/Toolbar.vue'
@@ -38,5 +39,6 @@ onMounted(async () => {
     <AddDeviceDialog />
     <PromptDialog />
     <DeviceInfoDialog />
+    <SettingsDialog />
   </div>
 </template>

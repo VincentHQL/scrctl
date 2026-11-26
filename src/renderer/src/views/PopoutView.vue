@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { ControlEvent, StreamEvent, StreamPacket } from '@shared/types'
 import { H264Decoder } from '@/services/h264'
 import { openStream, type StreamHandle } from '@/services/streams'
@@ -149,11 +149,15 @@ function connect(): void {
 onMounted(() => {
   document.title = props.serial
   window.addEventListener('resize', onWindowResize)
+  window.addEventListener('resize', onBallResize)
+  wakeBall()
   connect()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onWindowResize)
+  window.removeEventListener('resize', onBallResize)
+  if (idleTimer) clearTimeout(idleTimer)
   if (snapTimer) clearTimeout(snapTimer)
   handle?.close()
   decoder?.close()
@@ -204,6 +208,90 @@ function onPaste(e: ClipboardEvent): void {
   if (text) handle?.send({ type: 'text', text }, true)
 }
 
+// --- floating ball (iOS AssistiveTouch style) --------------------------------------------------
+const BALL = 44
+const MARGIN = 6
+
+const root = ref<HTMLElement | null>(null)
+const menuOpen = ref(false)
+const idle = ref(false)
+/** resting place: the ball sticks to the left/right edge, `y` is a 0..1 fraction of the free height */
+const dock = ref<{ side: 'left' | 'right'; y: number }>({ side: 'right', y: 0.72 })
+/** pixel position while the ball is being dragged */
+const dragPos = ref<{ x: number; y: number } | null>(null)
+/** bumped on window resize so the ball position is recomputed */
+const resized = ref(0)
+let drag: { dx: number; dy: number; sx: number; sy: number; moved: boolean } | null = null
+let idleTimer: ReturnType<typeof setTimeout> | null = null
+
+const ballStyle = computed(() => {
+  void resized.value
+  const el = root.value
+  const w = el?.clientWidth ?? 0
+  const h = el?.clientHeight ?? 0
+  const pos = dragPos.value
+  const x = pos ? pos.x : dock.value.side === 'left' ? MARGIN : w - BALL - MARGIN
+  const y = pos ? pos.y : Math.round(dock.value.y * Math.max(0, h - BALL))
+  return { transform: `translate(${x}px, ${y}px)`, width: `${BALL}px`, height: `${BALL}px` }
+})
+
+function onBallResize(): void {
+  resized.value++
+}
+
+function wakeBall(): void {
+  idle.value = false
+  if (idleTimer) clearTimeout(idleTimer)
+  idleTimer = setTimeout(() => {
+    if (!menuOpen.value && !drag) idle.value = true
+  }, 3000)
+}
+
+function onBallDown(e: PointerEvent): void {
+  if (e.button !== 0 || !root.value) return
+  const rect = root.value.getBoundingClientRect()
+  const x = e.clientX - rect.left
+  const y = e.clientY - rect.top
+  const current = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  drag = { dx: x - (current.left - rect.left), dy: y - (current.top - rect.top), sx: x, sy: y, moved: false }
+  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  wakeBall()
+}
+
+function onBallMove(e: PointerEvent): void {
+  if (!drag || !root.value) return
+  const rect = root.value.getBoundingClientRect()
+  const x = e.clientX - rect.left
+  const y = e.clientY - rect.top
+  if (!drag.moved && Math.hypot(x - drag.sx, y - drag.sy) < 4) return
+  drag.moved = true
+  menuOpen.value = false
+  dragPos.value = {
+    x: Math.min(rect.width - BALL, Math.max(0, x - drag.dx)),
+    y: Math.min(rect.height - BALL, Math.max(0, y - drag.dy))
+  }
+}
+
+function onBallUp(): void {
+  const d = drag
+  drag = null
+  if (!d) return
+  if (d.moved && dragPos.value && root.value) {
+    const { x, y } = dragPos.value
+    const free = Math.max(1, root.value.clientHeight - BALL)
+    dock.value = { side: x + BALL / 2 < root.value.clientWidth / 2 ? 'left' : 'right', y: Math.min(1, y / free) }
+    dragPos.value = null
+  } else {
+    menuOpen.value = !menuOpen.value
+  }
+  wakeBall()
+}
+
+function press(name: Extract<ControlEvent, { type: 'key' }>['key']): void {
+  key(name)
+  if (name === 'home' || name === 'back' || name === 'appSwitch') menuOpen.value = false
+}
+
 const buttons: { key: Extract<ControlEvent, { type: 'key' }>['key']; icon: string; title: string }[] = [
   { key: 'back', icon: 'arrow_back', title: '返回' },
   { key: 'home', icon: 'radio_button_unchecked', title: '主页' },
@@ -215,7 +303,13 @@ const buttons: { key: Extract<ControlEvent, { type: 'key' }>['key']; icon: strin
 </script>
 
 <template>
-  <div class="flex h-full flex-col bg-black" tabindex="0" @paste="onPaste">
+  <div
+    ref="root"
+    class="relative flex h-full flex-col overflow-hidden bg-black"
+    tabindex="0"
+    @paste="onPaste"
+    @pointermove="wakeBall"
+  >
     <div class="relative flex min-h-0 flex-1 items-center justify-center">
       <canvas
         ref="canvas"
@@ -248,16 +342,55 @@ const buttons: { key: Extract<ControlEvent, { type: 'key' }>['key']; icon: strin
       </div>
     </div>
 
-    <div class="flex shrink-0 items-center justify-center gap-1 border-t border-white/10 bg-[#080B14] p-1.5">
-      <button
-        v-for="b in buttons"
-        :key="b.key"
-        :title="b.title"
-        class="rounded-md p-1.5 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
-        @click="key(b.key)"
+    <!-- iOS AssistiveTouch style floating ball: drag to move (snaps to an edge), click to open the menu -->
+    <div v-if="menuOpen" class="absolute inset-0 z-10 bg-black/30" @pointerdown="menuOpen = false"></div>
+    <Transition name="pop">
+      <div
+        v-if="menuOpen"
+        class="absolute left-1/2 top-1/2 z-20 grid w-56 -translate-x-1/2 -translate-y-1/2 grid-cols-3 gap-1 rounded-3xl bg-[#1c1f2a]/90 p-3 shadow-2xl backdrop-blur-xl"
       >
-        <span class="material-symbols-outlined text-xl">{{ b.icon }}</span>
-      </button>
+        <button
+          v-for="b in buttons"
+          :key="b.key"
+          class="flex flex-col items-center gap-1 rounded-2xl py-2 text-slate-200 transition-colors hover:bg-white/10 active:bg-white/20"
+          @click="press(b.key)"
+        >
+          <span class="material-symbols-outlined text-2xl">{{ b.icon }}</span>
+          <span class="text-[10px] text-slate-400">{{ b.title }}</span>
+        </button>
+      </div>
+    </Transition>
+    <div
+      class="absolute left-0 top-0 z-30 touch-none select-none"
+      :class="dragPos ? '' : 'transition-transform duration-200 ease-out'"
+      :style="ballStyle"
+      @pointerdown="onBallDown"
+      @pointermove="onBallMove"
+      @pointerup="onBallUp"
+      @pointercancel="onBallUp"
+    >
+      <div
+        class="flex h-full w-full items-center justify-center rounded-full bg-[#2a2d3a]/80 shadow-lg ring-1 ring-white/20 backdrop-blur-md transition-opacity duration-300"
+        :class="idle && !menuOpen ? 'opacity-40' : 'opacity-100'"
+      >
+        <div class="flex h-7 w-7 items-center justify-center rounded-full bg-white/25">
+          <div class="h-4 w-4 rounded-full bg-white/80"></div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.pop-enter-active,
+.pop-leave-active {
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease;
+}
+.pop-enter-from,
+.pop-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.9);
+}
+</style>

@@ -39,6 +39,7 @@ src/
     adb.ts              adb 定位与调用、track-devices(smart socket)
     devices.ts          设备列表与机型属性
     batch.ts            批量 adb 操作(重启、关机、安装、卸载、清理、上传、重连)
+    scripts.ts          脚本库:工程和文件读写,保存在 userData/scripts
     queue.ts            并发受限的任务队列
     system.ts           CPU / 内存采样
     scrcpy/
@@ -50,7 +51,7 @@ src/
   shared/               主进程、preload、渲染进程共用的类型和常量
   renderer/src/
     views/              MainView(设备墙)、PopoutView(全尺寸窗口)、BenchView(解码压测)
-    components/         Sidebar、GroupItem、Toolbar、DeviceGrid、DeviceTile、StatusBar、对话框
+    components/         Sidebar、GroupItem、Toolbar、DeviceGrid、DeviceTile、StatusBar、对话框、studio(脚本编辑器)
     stores/             Pinia:devices、groups、filters、selection、tasks、sync、ui、system
     services/           h264(WebCodecs 解码)、streams、wall(设备墙策略)、actions、bench
 resources/scrcpy-server scrcpy 服务端(版本 4.1,来自 QtScrcpy)
@@ -103,6 +104,6 @@ ANDROID_ADB_SERVER_PORT=5038 ADB_PATH=$PWD/tests/e2e/adb npm run dev
 
 ## 已知限制
 
-- 任务调度、脚本库窗口目前是占位页。
+- 任务调度窗口目前是占位页。脚本库可以编辑并保存到本地,脚本运行和 AI 助手尚未接入。
 - 分组和设备编号保存在渲染进程的 `localStorage`。
 - 屏幕同步只转发到已经有墙流的设备;卸载、清理等 adb 操作不需要流。

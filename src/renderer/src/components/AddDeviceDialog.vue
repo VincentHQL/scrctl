@@ -53,7 +53,7 @@ const batchRows = ref<BatchRow[]>([])
 
 const inputClass =
   'w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none transition-all focus:ring-1 focus:ring-primary'
-const cardClass = 'rounded-xl border border-white/10 bg-[#141720] p-6 shadow-lg'
+const cardClass = 'rounded-xl border border-white/10 bg-[#131929] p-6 shadow-lg'
 const labelClass = 'flex items-center justify-between text-xs font-semibold text-slate-300'
 
 const tabs: { id: Tab; icon: string; label: string; hint?: string }[] = [
@@ -522,17 +522,17 @@ const helpItems = [
 <template>
   <div
     v-if="ui.addDeviceOpen"
-    class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-md"
+    class="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
     @click.self="close"
   >
     <div
-      class="relative flex max-h-[92vh] w-[95vw] max-w-[1040px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#10131a] shadow-2xl shadow-black/80"
+      class="relative flex max-h-[92vh] w-[95vw] max-w-[1040px] flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0f1422] shadow-2xl"
       role="dialog"
       aria-modal="true"
       aria-label="添加新设备"
     >
       <!-- header -->
-      <div class="flex items-start justify-between border-b border-white/10 bg-[#191c22]/80 px-6 py-4">
+      <div class="flex items-start justify-between border-b border-white/10 bg-[#131929] px-6 py-4">
         <div class="flex items-center gap-3">
           <div
             class="flex h-9 w-9 items-center justify-center rounded-lg border border-primary/30 bg-primary/20 text-primary"
@@ -571,7 +571,7 @@ const helpItems = [
       </div>
 
       <!-- tabs -->
-      <div class="flex items-center gap-1 overflow-x-auto border-b border-white/10 bg-[#141720] px-6 text-xs font-semibold">
+      <div class="flex items-center gap-1 overflow-x-auto border-b border-white/10 bg-[#131929] px-6 text-xs font-semibold">
         <button
           v-for="t in tabs"
           :key="t.id"
@@ -599,7 +599,7 @@ const helpItems = [
       </div>
 
       <!-- body -->
-      <div class="custom-scrollbar flex-1 space-y-4 overflow-y-auto bg-[#10131a] p-6">
+      <div class="custom-scrollbar flex-1 space-y-4 overflow-y-auto bg-[#0f1422] p-6">
         <div class="grid grid-cols-1 items-start gap-6 md:grid-cols-12">
           <!-- main column -->
           <div class="md:col-span-7">
@@ -902,7 +902,7 @@ const helpItems = [
                   <div v-else class="h-60 w-60"></div>
                   <div
                     v-if="qrState === 'expired' || qrState === 'failed' || qrState === 'pairing' || qrState === 'connecting'"
-                    class="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-xl bg-[#10131a]/85 text-center text-xs text-slate-200"
+                    class="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-xl bg-[#0f1422]/85 text-center text-xs text-slate-200"
                   >
                     <span
                       class="material-symbols-outlined text-3xl"
@@ -1011,7 +1011,7 @@ const helpItems = [
 
           <!-- side column -->
           <div class="flex flex-col gap-4 md:col-span-5">
-            <div class="space-y-3 rounded-xl border border-white/10 bg-[#141720] p-5 shadow-lg">
+            <div class="space-y-3 rounded-xl border border-white/10 bg-[#131929] p-5 shadow-lg">
               <div class="flex items-center gap-2 border-b border-white/5 pb-2.5 text-xs font-bold text-slate-200">
                 <span class="material-symbols-outlined text-base text-primary">tips_and_updates</span>
                 <span>{{ tabs.find((t) => t.id === tab)?.label }} · 使用指南</span>
@@ -1071,7 +1071,7 @@ const helpItems = [
       </div>
 
       <!-- footer -->
-      <div class="flex items-center justify-between border-t border-white/10 bg-[#141720] px-6 py-3.5">
+      <div class="flex items-center justify-between border-t border-white/10 bg-[#131929] px-6 py-3.5">
         <button
           class="flex items-center gap-1 text-xs text-slate-400 transition-colors hover:text-primary"
           @click="showHelp = !showHelp"

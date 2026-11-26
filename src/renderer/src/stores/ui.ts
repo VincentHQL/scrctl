@@ -18,6 +18,7 @@ export const useUiStore = defineStore('ui', () => {
   const prompt = ref<(PromptRequest & { resolve: (value: string | null) => void }) | null>(null)
   const infoSerial = ref<string | null>(null)
   const addDeviceOpen = ref(false)
+  const settingsOpen = ref(false)
   let messageTimer: ReturnType<typeof setTimeout> | null = null
 
   function notify(text: string, kind: MessageKind = 'info'): void {
@@ -46,5 +47,5 @@ export const useUiStore = defineStore('ui', () => {
     current?.resolve(value)
   }
 
-  return { message, prompt, infoSerial, addDeviceOpen, notify, ask, confirm, answer }
+  return { message, prompt, infoSerial, addDeviceOpen, settingsOpen, notify, ask, confirm, answer }
 })

@@ -11,6 +11,8 @@ import type {
   ProbeResult,
   StreamEvent,
   StreamPacket,
+  ScriptNode,
+  ScriptProject,
   StreamProfile,
   SystemStats
 } from './types'
@@ -64,6 +66,19 @@ export interface ScrctlApi {
 
   system: {
     onStats(cb: (s: SystemStats) => void): Unsubscribe
+  }
+
+  scripts: {
+    list(): Promise<ScriptProject[]>
+    tree(project: string): Promise<ScriptNode[]>
+    read(project: string, file: string): Promise<string>
+    write(project: string, file: string, content: string): Promise<void>
+    createFile(project: string, file: string): Promise<void>
+    createFolder(project: string, folder: string): Promise<void>
+    createProject(name: string): Promise<void>
+    rename(project: string, from: string, to: string): Promise<void>
+    remove(project: string, target: string): Promise<void>
+    deleteProject(name: string): Promise<void>
   }
 
   windows: {
