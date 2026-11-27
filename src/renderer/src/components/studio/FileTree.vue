@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import type { ScriptNode } from '@shared/types'
 import { useScriptsStore } from '@/stores/scripts'
 import { useUiStore } from '@/stores/ui'
 import { scriptError } from '@/stores/scripts'
 defineProps<{ nodes: ScriptNode[]; project: string }>()
 
+const { t } = useI18n()
 const scripts = useScriptsStore()
 const ui = useUiStore()
 
@@ -31,9 +33,9 @@ async function open(project: string, path: string): Promise<void> {
 
 async function rename(project: string, node: ScriptNode): Promise<void> {
   const next = await ui.ask({
-    title: node.kind === 'folder' ? '重命名文件夹' : '重命名文件',
+    title: node.kind === 'folder' ? t('studio.tree.renameFolder') : t('studio.tree.renameFile'),
     initial: node.path,
-    confirmLabel: '重命名'
+    confirmLabel: t('group.renameShort')
   })
   if (!next?.trim() || next.trim() === node.path) return
   try {
@@ -75,7 +77,7 @@ async function drop(event: DragEvent, project: string, folder: string): Promise<
 }
 
 async function remove(project: string, node: ScriptNode): Promise<void> {
-  const ok = await ui.confirm('删除', `删除 ${node.path}?这个操作不能撤销。`)
+  const ok = await ui.confirm(t('common.delete'), t('studio.tree.deleteMessage', { path: node.path }))
   if (!ok) return
   try {
     await scripts.removePath(project, node.path)
@@ -108,10 +110,10 @@ async function remove(project: string, node: ScriptNode): Promise<void> {
           <span class="material-symbols-outlined text-[15px] text-blue-400">folder</span>
           <span class="min-w-0 flex-1 truncate">{{ node.name }}</span>
           <span class="absolute top-1/2 right-1 hidden -translate-y-1/2 items-center rounded bg-[#131a2b] group-hover/row:flex">
-            <button class="rounded p-0.5 text-slate-500 hover:text-white" title="重命名" @click.stop.prevent="rename(project, node)">
+            <button class="rounded p-0.5 text-slate-500 hover:text-white" :title="t('group.renameShort')" @click.stop.prevent="rename(project, node)">
               <span class="material-symbols-outlined text-[14px]">edit</span>
             </button>
-            <button class="rounded p-0.5 text-slate-500 hover:text-red-400" title="删除" @click.stop.prevent="remove(project, node)">
+            <button class="rounded p-0.5 text-slate-500 hover:text-red-400" :title="t('common.delete')" @click.stop.prevent="remove(project, node)">
               <span class="material-symbols-outlined text-[14px]">delete</span>
             </button>
           </span>
@@ -139,10 +141,10 @@ async function remove(project: string, node: ScriptNode): Promise<void> {
           <span class="min-w-0 truncate">{{ node.name }}</span>
         </button>
         <span class="absolute top-1/2 right-1 hidden -translate-y-1/2 items-center rounded bg-[#131a2b] group-hover/file:flex">
-          <button class="rounded p-0.5 text-slate-500 hover:text-white" title="重命名" @click="rename(project, node)">
+          <button class="rounded p-0.5 text-slate-500 hover:text-white" :title="t('group.renameShort')" @click="rename(project, node)">
             <span class="material-symbols-outlined text-[14px]">edit</span>
           </button>
-          <button class="rounded p-0.5 text-slate-500 hover:text-red-400" title="删除" @click="remove(project, node)">
+          <button class="rounded p-0.5 text-slate-500 hover:text-red-400" :title="t('common.delete')" @click="remove(project, node)">
             <span class="material-symbols-outlined text-[14px]">delete</span>
           </button>
         </span>

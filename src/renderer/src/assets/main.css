@@ -114,6 +114,12 @@ summary::-webkit-details-marker {
  * the slate scale is inverted, `white` becomes the text colour so the alpha tints flip with it,
  * and the hard-coded surfaces get explicit light colours.
  */
+/* a theme switch toggles this for one frame so colour transitions cannot move controls */
+html.theme-switching,
+html.theme-switching * {
+  transition: none !important;
+}
+
 :root {
   color-scheme: dark;
 

@@ -1,6 +1,7 @@
 import { constants } from 'node:fs'
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
+import { tr } from '../shared/i18n.ts'
 import type { ScriptImportResult, ScriptNode, ScriptProject } from '../shared/types'
 
 /** Text files the editor is allowed to create and save. */
@@ -9,113 +10,47 @@ export const MAX_SCRIPT_BYTES = 512 * 1024
 export const MAX_IMPORT_FILES = 500
 const MAX_DEPTH = 8
 const IGNORED_DIRS = new Set(['node_modules'])
-const MARKER = '.initialized'
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/
 
-const SAMPLE_PROJECT = 'SCR-DOUYIN-082'
-
-const SAMPLE_FILES: Record<string, string> = {
-  'package.json': `{
-  "name": "scr-douyin-082",
-  "private": true,
-  "main": "src/main_flow.js"
-}
-`,
-  'project.json': `{
-  "id": "SCR-DOUYIN-082",
-  "entry": "src/main_flow.js",
-  "description": "示例工程"
-}
-`,
-  'src/main_flow.js': `const { bezierSwipe, sleep, random } = require('./bezier_swipe');
-const { checkCooldown } = require('./anti_ban_utils');
-
-/**
- * 示例主流程:滑动、停留,再按屏幕上的文字决定是否点击。
- * @param {Object} device - 设备控制实例
- * @param {Object} config - 策略参数
- */
-async function runDouyinNurtureFlow(device, config) {
-  for (let step = 0; step < config.maxVideosPerRound; step++) {
-    if (await checkCooldown(device.serial)) {
-      await sleep(random(18000, 32500));
-    }
-    // 模拟上滑切换
-    await bezierSwipe(device, { startY: 1680, endY: 420, duration: 420 });
-    const ocrResult = await device.findText(['怎么买', '求链接', '多少钱']);
-    if (ocrResult) {
-      await device.tap(980, 1320);
-    }
-  }
-}
-
-module.exports = { runDouyinNurtureFlow };
-`,
-  'src/bezier_swipe.js': `function random(min, max) {
-  return min + Math.floor(Math.random() * (max - min + 1));
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/** 用一段滑动近似贝塞尔轨迹。引擎接入前这里只是示例。 */
-async function bezierSwipe(device, { startY, endY, duration }) {
-  const x = 540 + random(-24, 24);
-  await device.swipe(x, startY, x + random(-20, 20), endY, duration);
-}
-
-module.exports = { bezierSwipe, sleep, random };
-`,
-  'src/anti_ban_utils.js': `/** 示例:按序列号做一个很粗的冷却判断。 */
-async function checkCooldown(serial) {
-  return serial.length % 2 === 0;
-}
-
-module.exports = { checkCooldown };
-`,
-  'configs/strategy_params.json': `{
-  "maxVideosPerRound": 20,
-  "staySeconds": [8, 22]
-}
-`,
-  'configs/proxy_rules.yaml': `enabled: false
-rules: []
-`
-}
-
 export class ScriptLibrary {
-  private readonly root: string
+  private root: string | null
 
-  constructor(root: string) {
+  constructor(root: string | null = null) {
     this.root = root
   }
 
-  /** Writes the sample project the first time the library directory is used. */
-  async ensureSamples(): Promise<void> {
-    await mkdir(this.root, { recursive: true })
-    const marker = join(this.root, MARKER)
-    try {
-      await stat(marker)
-      return
-    } catch (error) {
-      if (!isNotFound(error)) throw error
-    }
-    for (const [file, content] of Object.entries(SAMPLE_FILES)) {
-      const target = this.resolveFile(SAMPLE_PROJECT, file)
-      await mkdir(dirname(target), { recursive: true })
-      await writeFile(target, content, 'utf8')
-    }
-    await writeFile(marker, '', 'utf8')
+  /** The workspace directory, or null while none has been chosen. */
+  getRoot(): string | null {
+    return this.root
   }
 
+  setRoot(root: string | null): void {
+    this.root = root
+  }
+
+  /** Every operation needs a workspace; without one the user is asked to pick it. */
+  private requireRoot(): string {
+    if (!this.root) throw new Error(tr('script.noWorkspace'))
+    return this.root
+  }
+
+  /** The projects of the workspace: first-level folders that hold a `project.json`. */
   async listProjects(): Promise<ScriptProject[]> {
-    await this.ensureSamples()
-    const entries = await readdir(this.root, { withFileTypes: true })
-    return entries
-      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
-      .map((entry) => ({ name: entry.name }))
-      .sort((a, b) => a.name.localeCompare(b.name))
+    const root = this.requireRoot()
+    let entries
+    try {
+      entries = await readdir(root, { withFileTypes: true })
+    } catch (error) {
+      if (isNotFound(error)) throw new Error(tr('script.workspaceMissing'))
+      throw error
+    }
+    const projects: ScriptProject[] = []
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.') || !NAME_PATTERN.test(entry.name)) continue
+      const meta = await readProjectMeta(join(root, entry.name))
+      if (meta) projects.push({ name: entry.name, ...meta })
+    }
+    return projects.sort((a, b) => a.name.localeCompare(b.name))
   }
 
   async readTree(project: string): Promise<ScriptNode[]> {
@@ -128,8 +63,8 @@ export class ScriptLibrary {
     const target = this.resolveFile(project, file)
     await this.assertContained(target)
     const info = await stat(target)
-    if (!info.isFile()) throw new Error('不是文件')
-    if (info.size > MAX_SCRIPT_BYTES) throw new Error('文件过大')
+    if (!info.isFile()) throw new Error(tr('script.notFile'))
+    if (info.size > MAX_SCRIPT_BYTES) throw new Error(tr('script.tooLarge'))
     return readFile(target, 'utf8')
   }
 
@@ -138,7 +73,7 @@ export class ScriptLibrary {
     const target = this.resolveFile(project, file)
     await this.assertContained(target)
     const info = await stat(target)
-    if (!info.isFile()) throw new Error('不是文件')
+    if (!info.isFile()) throw new Error(tr('script.notFile'))
     await writeFile(target, content, 'utf8')
   }
 
@@ -149,7 +84,7 @@ export class ScriptLibrary {
     try {
       await writeFile(target, '', { encoding: 'utf8', flag: 'wx' })
     } catch (error) {
-      if (isAlreadyExists(error)) throw new Error('文件已存在')
+      if (isAlreadyExists(error)) throw new Error(tr('script.fileExists'))
       throw error
     }
   }
@@ -160,19 +95,19 @@ export class ScriptLibrary {
     try {
       await mkdir(target, { recursive: false })
     } catch (error) {
-      if (isAlreadyExists(error)) throw new Error('文件夹已存在')
-      if (isNotFound(error)) throw new Error('上级文件夹不存在')
+      if (isAlreadyExists(error)) throw new Error(tr('script.folderExists'))
+      if (isNotFound(error)) throw new Error(tr('script.parentMissing'))
       throw error
     }
   }
 
   async createProject(name: string): Promise<void> {
     const dir = this.resolveProject(name)
-    await mkdir(this.root, { recursive: true })
+    await mkdir(this.requireRoot(), { recursive: true })
     try {
       await mkdir(dir, { recursive: false })
     } catch (error) {
-      if (isAlreadyExists(error)) throw new Error('工程已存在')
+      if (isAlreadyExists(error)) throw new Error(tr('script.projectExists'))
       throw error
     }
     const projectFile = join(dir, 'project.json')
@@ -186,7 +121,7 @@ export class ScriptLibrary {
   async rename(project: string, from: string, to: string): Promise<void> {
     const fromPath = from.trim().replaceAll('\\', '/')
     const toPath = to.trim().replaceAll('\\', '/')
-    if (toPath === fromPath || toPath.startsWith(`${fromPath}/`)) throw new Error('不能移动到自身内部')
+    if (toPath === fromPath || toPath.startsWith(`${fromPath}/`)) throw new Error(tr('script.moveIntoSelf'))
     const source = this.resolveInside(project, from, false)
     await this.assertContained(source)
     const info = await stat(source)
@@ -195,7 +130,7 @@ export class ScriptLibrary {
     if (target === source) return
     try {
       await stat(target)
-      throw new Error('目标已存在')
+      throw new Error(tr('script.targetExists'))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
@@ -205,7 +140,7 @@ export class ScriptLibrary {
   async remove(project: string, targetPath: string): Promise<void> {
     const target = this.resolveInside(project, targetPath, false)
     const projectDir = this.resolveProject(project)
-    if (target === projectDir) throw new Error('不能删除工程根目录')
+    if (target === projectDir) throw new Error(tr('script.cantDeleteRoot'))
     await this.assertContained(target)
     await rm(target, { recursive: true })
   }
@@ -214,7 +149,7 @@ export class ScriptLibrary {
     const dir = this.resolveProject(name)
     await this.assertContained(dir)
     const info = await stat(dir)
-    if (!info.isDirectory()) throw new Error('不是工程')
+    if (!info.isDirectory()) throw new Error(tr('script.notProject'))
     await rm(dir, { recursive: true })
   }
 
@@ -223,10 +158,10 @@ export class ScriptLibrary {
     const target = this.resolveProject(to)
     await this.assertContained(source)
     const info = await stat(source)
-    if (!info.isDirectory()) throw new Error('不是工程')
+    if (!info.isDirectory()) throw new Error(tr('script.notProject'))
     if (source === target) return
     // on case-insensitive volumes "abc" → "ABC" points at the same directory
-    if (from.toLowerCase() !== to.toLowerCase() && (await exists(target))) throw new Error('工程已存在')
+    if (from.toLowerCase() !== to.toLowerCase() && (await exists(target))) throw new Error(tr('script.projectExists'))
     await rename(source, target)
     await this.retargetProjectId(target, from, to)
   }
@@ -236,8 +171,8 @@ export class ScriptLibrary {
     const source = this.resolveProject(name)
     await this.assertContained(source)
     const info = await stat(source)
-    if (!info.isDirectory()) throw new Error('不是工程')
-    const next = await this.freeName(this.root, `${name.slice(0, 70)}-copy`)
+    if (!info.isDirectory()) throw new Error(tr('script.notProject'))
+    const next = await this.freeName(this.requireRoot(), `${name.slice(0, 70)}-copy`)
     const target = this.resolveProject(next)
     await this.copyInto(source, target)
     await this.retargetProjectId(target, name, next)
@@ -249,18 +184,17 @@ export class ScriptLibrary {
    * hidden entries, symlinks, oversized files and `node_modules` are left behind.
    */
   async importProject(sourceDir: string): Promise<ScriptImportResult> {
-    await this.ensureSamples()
     const source = await realpath(resolve(sourceDir))
     const info = await stat(source)
-    if (!info.isDirectory()) throw new Error('请选择文件夹')
-    await this.assertOutsideLibrary(source, '不能导入工程库内的目录')
+    if (!info.isDirectory()) throw new Error(tr('script.pickFolder'))
+    await this.assertOutsideLibrary(source, tr('script.importInsideLibrary'))
 
-    const name = await this.freeName(this.root, sanitizeProjectName(basename(source)))
+    const name = await this.freeName(this.requireRoot(), sanitizeProjectName(basename(source)))
     const target = this.resolveProject(name)
     let result: { copied: number; skipped: number }
     try {
       result = await this.copyInto(source, target)
-      if (result.copied === 0) throw new Error('没有可导入的脚本文件(支持 js、json、yaml、txt)')
+      if (result.copied === 0) throw new Error(tr('script.noScriptsToImport'))
     } catch (error) {
       await rm(target, { recursive: true, force: true })
       throw error
@@ -280,7 +214,7 @@ export class ScriptLibrary {
     const dir = this.resolveProject(project)
     await this.assertContained(dir)
     const info = await stat(dir)
-    if (!info.isDirectory()) throw new Error('不是工程')
+    if (!info.isDirectory()) throw new Error(tr('script.notProject'))
     let imported = 0
     let skipped = 0
     for (const file of files) {
@@ -296,7 +230,7 @@ export class ScriptLibrary {
         skipped++
       }
     }
-    if (imported === 0) throw new Error('没有可导入的文件(支持 js、json、yaml、txt,单个不超过 512 KB)')
+    if (imported === 0) throw new Error(tr('script.noFilesToImport'))
     return { name: project, imported, skipped }
   }
 
@@ -306,8 +240,8 @@ export class ScriptLibrary {
     await this.assertContained(source)
     const dest = await realpath(resolve(destDir))
     const info = await stat(dest)
-    if (!info.isDirectory()) throw new Error('请选择文件夹')
-    await this.assertOutsideLibrary(dest, '请选择工程库以外的目录')
+    if (!info.isDirectory()) throw new Error(tr('script.pickFolder'))
+    await this.assertOutsideLibrary(dest, tr('script.exportOutsideLibrary'))
     const target = join(dest, await this.freeName(dest, name))
     await this.copyInto(source, target)
     return target
@@ -315,8 +249,9 @@ export class ScriptLibrary {
 
   /** A directory the user points at must neither live inside the library nor contain it. */
   private async assertOutsideLibrary(real: string, message: string): Promise<void> {
-    await mkdir(this.root, { recursive: true })
-    const rootReal = await realpath(this.root)
+    const root = this.requireRoot()
+    await mkdir(root, { recursive: true })
+    const rootReal = await realpath(root)
     const inside = real === rootReal || real.startsWith(rootReal + sep)
     const contains = rootReal.startsWith(real + sep)
     if (inside || contains) throw new Error(message)
@@ -330,7 +265,7 @@ export class ScriptLibrary {
       const candidate = n === 1 ? name : `${stem.slice(0, 70)}-${n}${ext}`
       if (!(await exists(join(parent, candidate)))) return candidate
     }
-    throw new Error('名称冲突过多')
+    throw new Error(tr('script.tooManyNames'))
   }
 
   private async copyInto(source: string, target: string): Promise<{ copied: number; skipped: number }> {
@@ -411,7 +346,7 @@ export class ScriptLibrary {
 
   private resolveProject(name: string): string {
     assertName(name)
-    return this.contained(resolve(this.root, name))
+    return this.contained(resolve(this.requireRoot(), name))
   }
 
   private resolveFile(project: string, file: string): string {
@@ -425,56 +360,74 @@ export class ScriptLibrary {
   }
 
   private contained(target: string): string {
-    const root = resolve(this.root)
-    if (target !== root && !target.startsWith(root + sep)) throw new Error('路径越界')
+    const root = resolve(this.requireRoot())
+    if (target !== root && !target.startsWith(root + sep)) throw new Error(tr('script.outOfBounds'))
     return target
   }
 
   /** The nearest existing ancestor must stay inside the library after resolving symlinks. */
   private async assertContained(target: string): Promise<void> {
-    const rootReal = await realpath(this.root)
+    const rootReal = await realpath(this.requireRoot())
     let current = target
     while (true) {
       try {
         const info = await lstat(current)
-        if (info.isSymbolicLink()) throw new Error('不允许符号链接')
+        if (info.isSymbolicLink()) throw new Error(tr('script.noSymlink'))
         const real = await realpath(current)
-        if (real !== rootReal && !real.startsWith(rootReal + sep)) throw new Error('路径越界')
+        if (real !== rootReal && !real.startsWith(rootReal + sep)) throw new Error(tr('script.outOfBounds'))
         return
       } catch (error) {
         if (!isNotFound(error)) throw error
         const parent = dirname(current)
-        if (parent === current) throw new Error('路径越界')
+        if (parent === current) throw new Error(tr('script.outOfBounds'))
         current = parent
       }
     }
   }
 }
 
-export function createScriptLibrary(root: string): ScriptLibrary {
+export function createScriptLibrary(root: string | null = null): ScriptLibrary {
   return new ScriptLibrary(root)
+}
+
+/** `project.json` of a project folder; null when the folder is no project. Unreadable content still counts. */
+async function readProjectMeta(dir: string): Promise<{ description?: string; entry?: string } | null> {
+  const file = join(dir, 'project.json')
+  try {
+    const info = await lstat(file)
+    if (!info.isFile()) return null
+    if (info.size > MAX_SCRIPT_BYTES) return {}
+    const data = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>
+    const meta: { description?: string; entry?: string } = {}
+    if (typeof data.description === 'string' && data.description) meta.description = data.description
+    if (typeof data.entry === 'string' && data.entry) meta.entry = data.entry
+    return meta
+  } catch (error) {
+    if (isNotFound(error)) return null
+    return {}
+  }
 }
 
 function splitRelative(input: string): string[] {
   const trimmed = input.trim().replaceAll('\\', '/')
-  if (!trimmed || trimmed.startsWith('/')) throw new Error('路径无效')
+  if (!trimmed || trimmed.startsWith('/')) throw new Error(tr('script.invalidPath'))
   const parts = trimmed.split('/')
-  if (parts.some((part) => part.length === 0) || parts.length > MAX_DEPTH) throw new Error('路径无效')
+  if (parts.some((part) => part.length === 0) || parts.length > MAX_DEPTH) throw new Error(tr('script.invalidPath'))
   for (const part of parts) assertName(part)
   return parts
 }
 
 function assertName(name: string): void {
-  if (!NAME_PATTERN.test(name)) throw new Error(`名称无效: ${name}`)
+  if (!NAME_PATTERN.test(name)) throw new Error(tr('script.invalidName', { name }))
 }
 
 function assertFileName(name: string): void {
   assertName(name)
-  if (!SCRIPT_EXTENSIONS.has(extname(name).toLowerCase())) throw new Error('只支持 js、json、yaml、txt 文件')
+  if (!SCRIPT_EXTENSIONS.has(extname(name).toLowerCase())) throw new Error(tr('script.extensionsOnly'))
 }
 
 function assertSize(content: string): void {
-  if (Buffer.byteLength(content) > MAX_SCRIPT_BYTES) throw new Error('文件过大')
+  if (Buffer.byteLength(content) > MAX_SCRIPT_BYTES) throw new Error(tr('script.tooLarge'))
 }
 
 async function exists(path: string): Promise<boolean> {

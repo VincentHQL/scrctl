@@ -1,19 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{ page: string }>()
+const { t, te } = useI18n()
 
-const titles: Record<string, string> = {
-  tasks: '任务调度',
-  scripts: '脚本中心'
-}
-const title = computed(() => titles[props.page] ?? props.page)
+const title = computed(() => (te(`placeholder.titles.${props.page}`) ? t(`placeholder.titles.${props.page}`) : props.page))
 </script>
 
 <template>
   <div class="flex h-full flex-col items-center justify-center gap-3 text-slate-400">
     <span class="material-symbols-outlined text-5xl text-slate-600">construction</span>
     <h1 class="text-lg font-bold text-white">{{ title }}</h1>
-    <p class="text-sm">该窗口尚未实现。</p>
+    <p class="text-sm">{{ t('placeholder.notImplemented') }}</p>
   </div>
 </template>

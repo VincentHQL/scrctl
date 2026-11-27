@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useDevicesStore } from '@/stores/devices'
 import { useFiltersStore } from '@/stores/filters'
 import { useSelectionStore } from '@/stores/selection'
 import { useSystemStore } from '@/stores/system'
 import { useUiStore } from '@/stores/ui'
 
+const { t } = useI18n()
 const system = useSystemStore()
 const devices = useDevicesStore()
 const filters = useFiltersStore()
@@ -76,8 +78,14 @@ function barColor(percent: number): string {
         >{{ ui.message.text }}</span
       >
       <span class="shrink-0 font-mono text-[10px] text-slate-500 tabular-nums"
-        >设备 {{ devices.total }} · 在线 {{ devices.onlineCount }} · 显示 {{ filters.filtered.length }} · 已选
-        {{ selection.count }}</span
+        >{{
+          t('status.summary', {
+            total: devices.total,
+            online: devices.onlineCount,
+            shown: filters.filtered.length,
+            selected: selection.count
+          })
+        }}</span
       >
     </div>
   </footer>

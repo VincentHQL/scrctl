@@ -3,6 +3,7 @@
 const TYPE_INJECT_KEYCODE = 0
 const TYPE_INJECT_TEXT = 1
 const TYPE_INJECT_TOUCH = 2
+const TYPE_SET_DISPLAY_POWER = 10
 const TYPE_RESET_VIDEO = 17
 
 export const KEYCODES = {
@@ -24,6 +25,11 @@ const BUTTON_PRIMARY = 1
 
 export function resetVideoMessage(): Buffer {
   return Buffer.from([TYPE_RESET_VIDEO])
+}
+
+/** Turns the physical screen of the device on or off while the stream keeps running. */
+export function displayPowerMessage(on: boolean): Buffer {
+  return Buffer.from([TYPE_SET_DISPLAY_POWER, on ? 1 : 0])
 }
 
 export function keycodeMessage(action: 'down' | 'up', keycode: number): Buffer {

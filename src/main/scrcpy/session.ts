@@ -1,31 +1,25 @@
 import type { ChildProcess } from 'node:child_process'
 import { randomInt } from 'node:crypto'
-import { app } from 'electron'
 import net from 'node:net'
-import { join } from 'node:path'
+import { sanitizeStreamOptions, serverArgs, type StreamOptions } from '../../shared/stream'
+import type { ControlEvent, PacketKind, StreamProfile } from '../../shared/types'
+import { adbServer, openDeviceStream, runAdb, spawnAdb } from '../adb'
 import {
-  PROFILES,
-  type ControlEvent,
-  type PacketKind,
-  type StreamProfile
-} from '../../shared/types'
-import { runAdb, spawnAdb } from '../adb'
-import { KEYCODES, keycodeMessage, resetVideoMessage, textMessage, touchMessage } from './control'
+  KEYCODES,
+  displayPowerMessage,
+  keycodeMessage,
+  resetVideoMessage,
+  textMessage,
+  touchMessage
+} from './control'
+import { SERVER_VERSION, serverFile } from './binary'
 import { Demuxer } from './demux'
-
-const SERVER_VERSION = '4.1'
 
 export interface SessionCallbacks {
   onPacket(kind: PacketKind, pts: number, data: Buffer): void
   onStarted(name: string): void
   onSession(width: number, height: number): void
   onStopped(reason?: string): void
-}
-
-function serverFile(): string {
-  return app.isPackaged
-    ? join(process.resourcesPath, 'scrcpy-server')
-    : join(app.getAppPath(), 'resources', 'scrcpy-server')
 }
 
 function freePort(): Promise<number> {
@@ -56,6 +50,10 @@ export class StreamSession {
   private stopped = false
   private started = false
   private localPort = 0
+  /** the abstract socket of the scrcpy server on the device */
+  private socketName = ''
+  /** the adb server is on another machine: `adb forward` would open the port there, so the device socket is reached through the server instead */
+  private remote = false
   private server: ChildProcess | null = null
   private serverLog = ''
   private video: net.Socket | null = null
@@ -75,11 +73,16 @@ export class StreamSession {
     }
   })
 
+  readonly options: StreamOptions
+
   constructor(
     readonly serial: string,
     readonly profile: StreamProfile,
-    private readonly cb: SessionCallbacks
-  ) {}
+    private readonly cb: SessionCallbacks,
+    options?: Partial<StreamOptions>
+  ) {
+    this.options = sanitizeStreamOptions(profile, options)
+  }
 
   get isStopped(): boolean {
     return this.stopped
@@ -96,10 +99,19 @@ export class StreamSession {
     if (push.code !== 0) throw new Error(`could not push scrcpy-server: ${push.stderr.trim()}`)
     if (this.stopped) throw new Error('stopped')
 
-    this.localPort = await freePort()
-    const socketName = `scrcpy_${this.scid.toString(16).padStart(8, '0')}`
-    const forward = await runAdb(['-s', this.serial, 'forward', `tcp:${this.localPort}`, `localabstract:${socketName}`])
-    if (forward.code !== 0) throw new Error(`adb forward failed: ${forward.stderr.trim()}`)
+    this.socketName = `scrcpy_${this.scid.toString(16).padStart(8, '0')}`
+    this.remote = !adbServer().local
+    if (!this.remote) {
+      this.localPort = await freePort()
+      const forward = await runAdb([
+        '-s',
+        this.serial,
+        'forward',
+        `tcp:${this.localPort}`,
+        `localabstract:${this.socketName}`
+      ])
+      if (forward.code !== 0) throw new Error(`adb forward failed: ${forward.stderr.trim()}`)
+    }
 
     this.startServer()
     try {
@@ -110,8 +122,9 @@ export class StreamSession {
       throw error
     }
     this.started = true
+    if (this.options.screenOff) this.sendControl(displayPowerMessage(false))
     // the tunnel is not needed anymore once both sockets are connected
-    void runAdb(['-s', this.serial, 'forward', '--remove', `tcp:${this.localPort}`])
+    if (this.localPort) void runAdb(['-s', this.serial, 'forward', '--remove', `tcp:${this.localPort}`])
   }
 
   stop(reason?: string): void {
@@ -181,7 +194,6 @@ export class StreamSession {
   }
 
   private startServer(): void {
-    const params = PROFILES[this.profile]
     const args = [
       '-s',
       this.serial,
@@ -192,9 +204,7 @@ export class StreamSession {
       'com.genymobile.scrcpy.Server',
       SERVER_VERSION,
       `scid=${this.scid.toString(16).padStart(8, '0')}`,
-      `video_bit_rate=${params.bitRate}`,
-      `max_size=${params.maxSize}`,
-      `max_fps=${params.maxFps}`,
+      ...serverArgs(this.options),
       'tunnel_forward=true',
       'audio=false'
     ]
@@ -221,6 +231,10 @@ export class StreamSession {
       }
       try {
         const { socket, first } = await this.tryConnect()
+        if (this.stopped) {
+          socket.destroy()
+          return
+        }
         this.video = socket
         socket.on('data', (chunk: Buffer) => this.onVideoData(chunk))
         socket.on('close', () => this.stop('video closed'))
@@ -235,9 +249,22 @@ export class StreamSession {
     throw new Error(`could not connect to the scrcpy server (${lastError})`)
   }
 
-  private tryConnect(): Promise<{ socket: net.Socket; first: Buffer }> {
+  /** A new connection to the scrcpy server of the device: the forwarded local port, or a stream through a remote adb server. */
+  private dial(): Promise<net.Socket> {
+    if (this.remote) return openDeviceStream(this.serial, `localabstract:${this.socketName}`)
     return new Promise((resolve, reject) => {
       const socket = net.connect(this.localPort, '127.0.0.1')
+      socket.once('error', reject)
+      socket.once('connect', () => {
+        socket.removeListener('error', reject)
+        resolve(socket)
+      })
+    })
+  }
+
+  private async tryConnect(): Promise<{ socket: net.Socket; first: Buffer }> {
+    const socket = await this.dial()
+    return new Promise((resolve, reject) => {
       const fail = (message: string): void => {
         socket.destroy()
         reject(new Error(message))
@@ -257,23 +284,22 @@ export class StreamSession {
         socket.removeAllListeners('close')
         resolve({ socket, first })
       })
+      // a stream through a remote adb server arrives paused
+      socket.resume()
     })
   }
 
-  private connectControl(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const socket = net.connect(this.localPort, '127.0.0.1')
-      const onEarlyError = (e: Error): void => reject(e)
-      socket.once('error', onEarlyError)
-      socket.once('connect', () => {
-        socket.removeListener('error', onEarlyError)
-        socket.on('error', () => socket.destroy())
-        // device messages (clipboard...) are not used but must be drained
-        socket.on('data', () => undefined)
-        this.control = socket
-        resolve()
-      })
-    })
+  private async connectControl(): Promise<void> {
+    const socket = await this.dial()
+    if (this.stopped) {
+      socket.destroy()
+      return
+    }
+    socket.on('error', () => socket.destroy())
+    // device messages (clipboard...) are not used but must be drained
+    socket.on('data', () => undefined)
+    socket.resume()
+    this.control = socket
   }
 
   private onVideoData(chunk: Buffer): void {

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { encodeTestStream, runBench, type BenchRun, type Packet } from '@/services/bench'
 
+const { t } = useI18n()
 const route = useRoute()
 const running = ref(false)
 const log = ref<string[]>([])
@@ -49,9 +51,9 @@ onMounted(() => {
 
 <template>
   <div class="h-full overflow-auto p-6 text-sm">
-    <h1 class="mb-1 text-lg font-bold text-white">解码并发测试</h1>
+    <h1 class="mb-1 text-lg font-bold text-white">{{ t('bench.title') }}</h1>
     <p class="mb-4 text-xs text-slate-400">
-      用合成的 360x640 / 15fps H.264 流回放给 N 个 WebCodecs 解码器,不需要真机。画面按设备墙策略 5fps 重绘。
+      {{ t('bench.desc') }}
     </p>
     <div class="mb-4 flex gap-2">
       <button
@@ -61,25 +63,25 @@ onMounted(() => {
         class="rounded-md bg-primary px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40"
         @click="run([n])"
       >
-        {{ n }} 路
+        {{ t('bench.streams', { n }) }}
       </button>
     </div>
     <table v-if="results.length" class="mb-4 w-full text-left font-mono text-xs">
       <thead class="text-slate-500">
         <tr>
-          <th class="py-1">解码器</th>
-          <th>路数</th>
-          <th>平均 fps</th>
-          <th>最低 fps</th>
-          <th>错误</th>
-          <th>丢帧</th>
-          <th>卡顿帧(>50ms)</th>
-          <th>rAF 平均 ms</th>
+          <th class="py-1">{{ t('bench.decoder') }}</th>
+          <th>{{ t('bench.count') }}</th>
+          <th>{{ t('bench.avgFps') }}</th>
+          <th>{{ t('bench.minFps') }}</th>
+          <th>{{ t('bench.errors') }}</th>
+          <th>{{ t('bench.dropped') }}</th>
+          <th>{{ t('bench.longFrames') }}</th>
+          <th>{{ t('bench.rafAvg') }}</th>
         </tr>
       </thead>
       <tbody>
         <tr v-for="(r, i) in results" :key="i" class="border-t border-white/5">
-          <td class="py-1">{{ r.hardware ? '硬件' : '软件' }}</td>
+          <td class="py-1">{{ r.hardware ? t('bench.hardware') : t('bench.software') }}</td>
           <td>{{ r.decoders }}</td>
           <td>{{ r.avgFps }}</td>
           <td>{{ r.minFps }}</td>

@@ -1,8 +1,10 @@
+import type { VideoCodec } from '@shared/encoders'
+import { isLanguagePreference, type LanguagePreference } from '@shared/i18n'
+import { DEFAULT_STREAM_SETTINGS, normalizeStreamSettings } from '@shared/stream'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { loadJson, saveJson } from './storage'
 
-export type Encoder = 'h264' | 'h265' | 'av1'
 export type ThemeMode = 'dark' | 'light' | 'system'
 export type UiFont = 'default' | 'system'
 export type EditorFont = 'mono' | 'system'
@@ -10,11 +12,26 @@ export type EditorFont = 'mono' | 'system'
 export interface AppSettings {
   /** drop the frame rate of tiles that are not in the foreground */
   autoThrottle: boolean
-  encoder: Encoder
+  /** video codec sent to the device; only codecs the client decodes are offered */
+  videoCodec: VideoCodec
   /** max frame rate of a stream */
   maxFps: number
   /** per device bit rate limit, in Mbps */
   bitrateMbps: number
+  /** longest side of the pop-out picture in px, 0 = original resolution */
+  maxSize: number
+  /** capture orientation of the device, -1 = follow the device */
+  lockOrientation: number
+  /** keep the device awake while it is streamed */
+  stayAwake: boolean
+  /** turn the device screen off while it is streamed */
+  screenOff: boolean
+  /** decode the pop-out picture with the GPU */
+  hardwareDecode: boolean
+  /** frame rate overlay in the pop-out window */
+  showFps: boolean
+  /** interface language of every window, `system` follows the language of the system */
+  language: LanguagePreference
   /** color scheme of every window */
   theme: ThemeMode
   /** page zoom factor of every window, 1 = 100% */
@@ -29,9 +46,10 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   autoThrottle: true,
-  encoder: 'h264',
-  maxFps: 45,
-  bitrateMbps: 4,
+  ...DEFAULT_STREAM_SETTINGS,
+  hardwareDecode: true,
+  showFps: false,
+  language: 'system',
   theme: 'dark',
   uiZoom: 1,
   uiFont: 'default',
@@ -45,7 +63,11 @@ export const EDITOR_FONT_SIZE_RANGE = { min: 10, max: 20 }
 const KEY = 'scrctl.settings'
 
 function readSettings(): AppSettings {
-  return { ...DEFAULT_SETTINGS, ...loadJson<Partial<AppSettings>>(KEY, {}) }
+  const stored = { ...DEFAULT_SETTINGS, ...loadJson<Partial<AppSettings>>(KEY, {}) }
+  if (!isLanguagePreference(stored.language)) stored.language = DEFAULT_SETTINGS.language
+  // keep only valid stream values; this also drops the encoder name older versions stored
+  delete (stored as Partial<Record<'videoEncoder', unknown>>).videoEncoder
+  return { ...stored, ...normalizeStreamSettings(stored) }
 }
 
 export const useSettingsStore = defineStore('settings', () => {

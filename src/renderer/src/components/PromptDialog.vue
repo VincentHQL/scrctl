@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useUiStore } from '@/stores/ui'
 
+const { t } = useI18n()
 const ui = useUiStore()
 const value = ref('')
 const input = ref<HTMLInputElement | null>(null)
@@ -50,10 +52,10 @@ function submit(): void {
           class="rounded-md px-3 py-1.5 text-xs font-bold text-slate-300 hover:bg-white/10"
           @click="ui.answer(null)"
         >
-          取消
+          {{ t('common.cancel') }}
         </button>
         <button type="submit" class="rounded-md bg-primary px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700">
-          {{ ui.prompt.confirmLabel ?? '确定' }}
+          {{ ui.prompt.confirmLabel ?? t('common.ok') }}
         </button>
       </div>
     </form>

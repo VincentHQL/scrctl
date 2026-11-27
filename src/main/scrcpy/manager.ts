@@ -1,5 +1,6 @@
 import type { WebContents } from 'electron'
 import { IPC } from '../../shared/ipc'
+import type { StreamOptions } from '../../shared/stream'
 import {
   MAX_CONCURRENT_STARTS,
   type ControlEvent,
@@ -22,6 +23,7 @@ interface Entry {
  */
 export class StreamManager {
   private readonly entries = new Map<string, Entry>()
+  private readonly closedByOwner = new WeakSet<StreamSession>()
   private readonly startQueue = new TaskQueue(MAX_CONCURRENT_STARTS)
   private lastTrafficIn = 0
   private lastTrafficOut = 0
@@ -36,28 +38,34 @@ export class StreamManager {
     if (!owner.isDestroyed()) owner.send(IPC.streamEvent, event)
   }
 
-  start(owner: WebContents, serial: string, profile: StreamProfile): void {
+  start(owner: WebContents, serial: string, profile: StreamProfile, options?: Partial<StreamOptions>): void {
     const key = this.key(owner, serial, profile)
     if (this.entries.has(key)) return
 
-    const session = new StreamSession(serial, profile, {
-      onPacket: (kind, pts, data) => {
-        if (owner.isDestroyed()) return
-        const packet: StreamPacket = { serial, profile, kind, pts, data }
-        owner.send(IPC.streamPacket, packet)
-      },
-      onStarted: (name) => this.emit(owner, { type: 'started', serial, profile, name }),
-      onSession: (width, height) => this.emit(owner, { type: 'session', serial, profile, width, height }),
-      onStopped: (reason) => {
-        const entry = this.entries.get(key)
-        if (entry?.session === session) {
-          this.closedIn += session.bytesIn
-          this.closedOut += session.bytesOut
-          this.entries.delete(key)
+    const session = new StreamSession(
+      serial,
+      profile,
+      {
+        onPacket: (kind, pts, data) => {
+          if (owner.isDestroyed()) return
+          const packet: StreamPacket = { serial, profile, kind, pts, data }
+          owner.send(IPC.streamPacket, packet)
+        },
+        onStarted: (name) => this.emit(owner, { type: 'started', serial, profile, name }),
+        onSession: (width, height) => this.emit(owner, { type: 'session', serial, profile, width, height }),
+        onStopped: (reason) => {
+          const entry = this.entries.get(key)
+          if (entry?.session === session) {
+            this.closedIn += session.bytesIn
+            this.closedOut += session.bytesOut
+            this.entries.delete(key)
+          }
+          // the window asked for the stop itself: it may already have opened a new stream under the same key
+          if (!this.closedByOwner.has(session)) this.emit(owner, { type: 'stopped', serial, profile, reason })
         }
-        this.emit(owner, { type: 'stopped', serial, profile, reason })
-      }
-    })
+      },
+      options
+    )
     this.entries.set(key, { session, owner })
 
     owner.once('destroyed', () => session.stop())
@@ -68,14 +76,17 @@ export class StreamManager {
         await session.start()
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        if (message !== 'stopped') this.emit(owner, { type: 'error', serial, profile, message })
+        if (message !== 'stopped' && !session.isStopped) this.emit(owner, { type: 'error', serial, profile, message })
         session.stop(message)
       }
     })
   }
 
   stop(owner: WebContents, serial: string, profile: StreamProfile): void {
-    this.entries.get(this.key(owner, serial, profile))?.session.stop()
+    const session = this.entries.get(this.key(owner, serial, profile))?.session
+    if (!session) return
+    this.closedByOwner.add(session)
+    session.stop()
   }
 
   setVisible(owner: WebContents, serial: string, profile: StreamProfile, visible: boolean): void {

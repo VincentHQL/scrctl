@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { isTaskRunActive, type TaskRunView, type TaskView } from '@shared/types'
-import { durationText, hm, RUN_STATE } from '@/services/taskFormat'
+import { durationText, hm, RUN_STATE, runStateText } from '@/services/taskFormat'
 import { useNow } from '@/services/useNow'
 import { useDevicesStore } from '@/stores/devices'
 import { useTasksStore } from '@/stores/tasks'
@@ -10,6 +11,7 @@ import LogPanel from './LogPanel.vue'
 
 const props = defineProps<{ task: TaskView }>()
 
+const { t } = useI18n()
 const tasks = useTasksStore()
 const devices = useDevicesStore()
 const ui = useUiStore()
@@ -40,11 +42,11 @@ watch(runs, (list) => {
 const summary = computed(() => {
   const count = (...states: TaskRunView['state'][]): number => runs.value.filter((r) => states.includes(r.state)).length
   return [
-    { key: 'running' as const, label: '运行中', value: count('running', 'preparing') },
-    { key: 'pending' as const, label: '排队', value: count('pending') },
-    { key: 'succeeded' as const, label: '成功', value: count('succeeded') },
-    { key: 'failed' as const, label: '失败', value: count('failed') },
-    { key: 'stopped' as const, label: '已停止', value: count('stopped') }
+    { key: 'running' as const, label: t('tasks.runState.running'), value: count('running', 'preparing') },
+    { key: 'pending' as const, label: t('tasks.runs.queued'), value: count('pending') },
+    { key: 'succeeded' as const, label: t('tasks.runState.succeeded'), value: count('succeeded') },
+    { key: 'failed' as const, label: t('tasks.runState.failed'), value: count('failed') },
+    { key: 'stopped' as const, label: t('tasks.runState.stopped'), value: count('stopped') }
   ]
 })
 const failedCount = computed(() => runs.value.filter((r) => r.state === 'failed').length)
@@ -69,7 +71,7 @@ async function stopChecked(): Promise<void> {
 async function clearFinished(): Promise<void> {
   const finished = runs.value.filter((r) => !isTaskRunActive(r.state)).length
   if (!finished) return
-  if (await ui.confirm('清理已完成', `清除 ${finished} 条已结束的运行记录及其日志?`)) await tasks.clearFinished(props.task.id)
+  if (await ui.confirm(t('tasks.runs.clearTitle'), t('tasks.runs.clearMessage', { n: finished }, finished))) await tasks.clearFinished(props.task.id)
 }
 
 function openDevice(serial: string): void {
@@ -86,10 +88,10 @@ const pillBase = 'flex items-center gap-1 rounded-md px-2.5 py-1.5 text-slate-40
 <template>
   <div v-if="!runs.length" class="m-auto flex flex-col items-center gap-3 text-center">
     <span class="material-symbols-outlined text-5xl text-slate-700">rocket_launch</span>
-    <p class="text-sm font-bold text-slate-300">还没有运行记录</p>
+    <p class="text-sm font-bold text-slate-300">{{ t('tasks.runs.empty') }}</p>
     <p class="max-w-xs text-xs leading-relaxed text-slate-500">
-      <template v-if="task.nextRunAt">定时已开启,会按计划自动运行。也可以点击右上角「立即运行」。</template>
-      <template v-else>点击右上角「立即运行」,在目标设备上启动脚本。</template>
+      <template v-if="task.nextRunAt">{{ t('tasks.runs.emptyScheduled') }}</template>
+      <template v-else>{{ t('tasks.runs.emptyManual') }}</template>
     </p>
   </div>
 
@@ -107,13 +109,13 @@ const pillBase = 'flex items-center gap-1 rounded-md px-2.5 py-1.5 text-slate-40
       </div>
       <div class="flex items-center gap-1.5 text-[11px] font-bold">
         <button :class="[pillBase, 'hover:text-red-400']" :disabled="!checked.size" @click="stopChecked">
-          <span class="material-symbols-outlined text-sm">stop</span>停止选中{{ checked.size ? ` (${checked.size})` : '' }}
+          <span class="material-symbols-outlined text-sm">stop</span>{{ t('tasks.runs.stopChecked') }}{{ checked.size ? ` (${checked.size})` : '' }}
         </button>
         <button :class="[pillBase, 'hover:text-amber-400']" :disabled="!failedCount" @click="tasks.retryFailed(task.id)">
-          <span class="material-symbols-outlined text-sm">replay</span>重试失败 ({{ failedCount }})
+          <span class="material-symbols-outlined text-sm">replay</span>{{ t('tasks.runs.retryFailed') }} ({{ failedCount }})
         </button>
         <button :class="[pillBase, 'hover:text-white']" @click="clearFinished">
-          <span class="material-symbols-outlined text-sm">cleaning_services</span>清理已完成
+          <span class="material-symbols-outlined text-sm">cleaning_services</span>{{ t('tasks.runs.clearFinished') }}
         </button>
       </div>
     </div>
@@ -130,12 +132,12 @@ const pillBase = 'flex items-center gap-1 rounded-md px-2.5 py-1.5 text-slate-40
                 @change="toggleAll(($event.target as HTMLInputElement).checked)"
               />
             </th>
-            <th class="py-2">设备</th>
-            <th class="py-2">状态</th>
-            <th class="w-40 py-2">进度</th>
-            <th class="py-2">开始</th>
-            <th class="py-2">耗时</th>
-            <th class="py-2">结果</th>
+            <th class="py-2">{{ t('tasks.runs.device') }}</th>
+            <th class="py-2">{{ t('tasks.runs.state') }}</th>
+            <th class="w-40 py-2">{{ t('tasks.runs.progress') }}</th>
+            <th class="py-2">{{ t('tasks.runs.start') }}</th>
+            <th class="py-2">{{ t('tasks.runs.elapsed') }}</th>
+            <th class="py-2">{{ t('tasks.history.result') }}</th>
             <th class="w-16 py-2 pr-5"></th>
           </tr>
         </thead>
@@ -163,9 +165,11 @@ const pillBase = 'flex items-center gap-1 rounded-md px-2.5 py-1.5 text-slate-40
             </td>
             <td class="py-2">
               <span class="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold" :class="RUN_STATE[run.state].badge">
-                <span class="material-symbols-outlined text-xs">{{ RUN_STATE[run.state].icon }}</span>{{ RUN_STATE[run.state].text }}
+                <span class="material-symbols-outlined text-xs">{{ RUN_STATE[run.state].icon }}</span>{{ runStateText(run.state) }}
               </span>
-              <span v-if="run.attempt > 1" class="ml-1 font-code text-[10px] text-slate-500" title="重试次数">×{{ run.attempt }}</span>
+              <span v-if="run.attempt > 1" class="ml-1 font-code text-[10px] text-slate-500" 
+                :title="t('tasks.runs.attempts')"
+              >×{{ run.attempt }}</span>
             </td>
             <td class="py-2 pr-4">
               <div class="flex items-center gap-2">
@@ -187,17 +191,17 @@ const pillBase = 'flex items-center gap-1 rounded-md px-2.5 py-1.5 text-slate-40
                 <button
                   v-if="isTaskRunActive(run.state)"
                   class="rounded p-1 text-slate-500 hover:bg-red-500/10 hover:text-red-400"
-                  title="停止"
+                  :title="t('tasks.runs.stop')"
                   @click="tasks.stop(task.id, [run.serial])"
                 >
                   <span class="material-symbols-outlined text-base">stop</span>
                 </button>
-                <button v-else class="rounded p-1 text-slate-500 hover:bg-white/10 hover:text-emerald-400" title="重新运行" @click="rerun(run)">
+                <button v-else class="rounded p-1 text-slate-500 hover:bg-white/10 hover:text-emerald-400" :title="t('tasks.runs.rerun')" @click="rerun(run)">
                   <span class="material-symbols-outlined text-base">replay</span>
                 </button>
                 <button
                   class="rounded p-1 text-slate-500 hover:bg-white/10 hover:text-white"
-                  title="打开设备窗口"
+                  :title="t('tasks.runs.openDevice')"
                   @click="openDevice(run.serial)"
                 >
                   <span class="material-symbols-outlined text-base">open_in_new</span>

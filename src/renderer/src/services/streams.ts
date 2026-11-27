@@ -1,4 +1,6 @@
+import { resolveStreamOptions } from '@shared/stream'
 import type { ControlEvent, StreamEvent, StreamPacket, StreamProfile } from '@shared/types'
+import { useDeviceStreamStore } from '@/stores/deviceStream'
 
 export interface StreamHooks {
   onPacket?: (packet: StreamPacket) => void
@@ -25,11 +27,19 @@ export interface StreamHandle {
   close(): void
 }
 
+/**
+ * The stream options a device gets for a profile: its own parameters, or the defaults of the settings page.
+ * Part of a stream's identity (changes need a restart).
+ */
+export function streamOptionsFor(profile: StreamProfile, serial: string): ReturnType<typeof resolveStreamOptions> {
+  return resolveStreamOptions(profile, useDeviceStreamStore().paramsOf(serial))
+}
+
 export function openStream(serial: string, profile: StreamProfile, hooks: StreamHooks): StreamHandle {
   ensureListening()
   const key = keyOf(serial, profile)
   hooksByKey.set(key, hooks)
-  void window.scrctl.stream.start(serial, profile)
+  void window.scrctl.stream.start(serial, profile, streamOptionsFor(profile, serial))
   let closed = false
   return {
     setVisible(visible) {

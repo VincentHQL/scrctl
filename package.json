@@ -7,11 +7,13 @@
     "dev": "env -u ELECTRON_RUN_AS_NODE electron-vite dev",
     "start": "env -u ELECTRON_RUN_AS_NODE electron-vite preview",
     "build": "electron-vite build",
-    "pack": "npm run build && electron-builder --dir --publish never",
-    "dist": "npm run build && electron-builder --publish never",
-    "dist:mac": "npm run build && electron-builder --mac --publish never",
-    "dist:win": "npm run build && electron-builder --win --publish never",
-    "dist:linux": "npm run build && electron-builder --linux --publish never",
+    "build:jsrunner": "gradle -p ../jsrunner dexJar && cp ../jsrunner/build/qtscrcpy-js.jar resources/jsrunner",
+    "fetch:adb": "node scripts/fetch-platform-tools.mjs",
+    "pack": "npm run fetch:adb && npm run build && electron-builder --dir --publish never",
+    "dist": "npm run fetch:adb && npm run build && electron-builder --publish never",
+    "dist:mac": "npm run fetch:adb -- --platform=darwin && npm run build && electron-builder --mac --publish never",
+    "dist:win": "npm run fetch:adb -- --platform=win32 && npm run build && electron-builder --win --publish never",
+    "dist:linux": "npm run fetch:adb -- --platform=linux && npm run build && electron-builder --linux --publish never",
     "test": "node --test tests/*.test.ts",
     "typecheck": "vue-tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
     "postinstall": "node node_modules/electron/install.js"
@@ -50,10 +52,13 @@
     "@codemirror/view": "^6.44.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/manrope": "^5.3.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "material-symbols": "^0.49.0",
     "pinia": "^4.1.0",
     "qrcode": "^1.5.4",
     "vue": "^3.5.46",
+    "vue-i18n": "^11.4.24",
     "vue-router": "^5.5.1"
   }
 }

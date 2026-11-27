@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useScriptsStore } from '@/stores/scripts'
 
+const { t } = useI18n()
 const scripts = useScriptsStore()
 
 const parts = computed(() => {
@@ -39,6 +41,6 @@ const symbol = computed(() => {
         </span>
       </template>
     </template>
-    <span v-else>未打开文件</span>
+    <span v-else>{{ t('studio.noFileOpen') }}</span>
   </div>
 </template>

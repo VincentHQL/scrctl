@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createScriptLibrary, MAX_SCRIPT_BYTES } from '../src/main/scripts.ts'
+import { readWorkspace, validateWorkspace, writeWorkspace } from '../src/main/workspace.ts'
 
 async function withLibrary(run: (root: string, lib: ReturnType<typeof createScriptLibrary>) => Promise<void>): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), 'scrctl-scripts-'))
@@ -14,22 +15,89 @@ async function withLibrary(run: (root: string, lib: ReturnType<typeof createScri
   }
 }
 
-test('seeds the sample project once', async () => {
-  await withLibrary(async (_root, lib) => {
-    await lib.ensureSamples()
-    const projects = await lib.listProjects()
-    assert.deepEqual(projects.map((project) => project.name), ['SCR-DOUYIN-082'])
-    const tree = await lib.readTree('SCR-DOUYIN-082')
-    const src = tree.find((node) => node.name === 'src')
-    assert.equal(src?.kind, 'folder')
-    assert.ok(src?.children?.some((node) => node.name === 'main_flow.js'))
-    const text = await lib.readFile('SCR-DOUYIN-082', 'src/main_flow.js')
-    assert.match(text, /runDouyinNurtureFlow/)
+test('lists only first-level folders that hold a project.json', async () => {
+  await withLibrary(async (root, lib) => {
+    await mkdir(join(root, 'SCR-A', 'src'), { recursive: true })
+    await writeFile(
+      join(root, 'SCR-A', 'project.json'),
+      JSON.stringify({ id: 'SCR-A', entry: 'src/main.js', description: 'first project' })
+    )
+    await mkdir(join(root, 'SCR-B'))
+    await writeFile(join(root, 'SCR-B', 'project.json'), '{ not json')
+    await mkdir(join(root, 'no-manifest'))
+    await writeFile(join(root, 'no-manifest', 'main.js'), 'run()\n')
+    await mkdir(join(root, '.hidden'))
+    await writeFile(join(root, '.hidden', 'project.json'), '{}')
+    await mkdir(join(root, 'outer', 'SCR-NESTED'), { recursive: true })
+    await writeFile(join(root, 'outer', 'SCR-NESTED', 'project.json'), '{}')
+    await writeFile(join(root, 'project.json'), '{}')
+    await writeFile(join(root, 'README.txt'), 'x')
 
-    await lib.writeFile('SCR-DOUYIN-082', 'src/main_flow.js', 'changed\n')
-    await lib.ensureSamples()
-    assert.equal(await lib.readFile('SCR-DOUYIN-082', 'src/main_flow.js'), 'changed\n')
+    assert.deepEqual(await lib.listProjects(), [
+      { name: 'SCR-A', description: 'first project', entry: 'src/main.js' },
+      { name: 'SCR-B' }
+    ])
   })
+})
+
+test('an empty workspace has no projects and nothing is seeded into it', async () => {
+  await withLibrary(async (root, lib) => {
+    assert.deepEqual(await lib.listProjects(), [])
+    assert.deepEqual(await readdir(root), [])
+  })
+})
+
+test('a project created in the workspace shows up in the list', async () => {
+  await withLibrary(async (_root, lib) => {
+    await lib.createProject('SCR-NEW-001')
+    const projects = await lib.listProjects()
+    assert.deepEqual(projects.map((project) => project.name), ['SCR-NEW-001'])
+    assert.equal(projects[0].entry, 'src/main.js')
+  })
+})
+
+test('without a workspace every operation asks for one', async () => {
+  const lib = createScriptLibrary(null)
+  assert.equal(lib.getRoot(), null)
+  await assert.rejects(() => lib.listProjects(), /工作区/)
+  await assert.rejects(() => lib.createProject('SCR-X'), /工作区/)
+  await assert.rejects(() => lib.readFile('SCR-X', 'a.js'), /工作区/)
+})
+
+test('the workspace can be switched, and a missing folder is reported', async () => {
+  await withLibrary(async (root, lib) => {
+    await lib.createProject('SCR-FIRST')
+    const other = await mkdtemp(join(tmpdir(), 'scrctl-other-'))
+    try {
+      lib.setRoot(other)
+      assert.deepEqual(await lib.listProjects(), [])
+      await lib.createProject('SCR-SECOND')
+      assert.deepEqual((await lib.listProjects()).map((project) => project.name), ['SCR-SECOND'])
+      lib.setRoot(root)
+      assert.deepEqual((await lib.listProjects()).map((project) => project.name), ['SCR-FIRST'])
+    } finally {
+      await rm(other, { recursive: true, force: true })
+    }
+    lib.setRoot(join(root, 'gone'))
+    await assert.rejects(() => lib.listProjects(), /不存在/)
+  })
+})
+
+test('the workspace choice is remembered and validated', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'scrctl-ws-'))
+  try {
+    const file = join(dir, 'state', 'scripts-workspace.json')
+    assert.equal(readWorkspace(file), null)
+    writeWorkspace(file, dir)
+    assert.equal(readWorkspace(file), dir)
+    assert.equal(await validateWorkspace(dir), await realpath(dir))
+    await assert.rejects(() => validateWorkspace(join(dir, 'missing')), /不是文件夹/)
+    await assert.rejects(() => validateWorkspace(file), /不是文件夹/)
+    await assert.rejects(() => validateWorkspace('relative/path'), /不是文件夹/)
+    await assert.rejects(() => validateWorkspace(undefined), /不是文件夹/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 test('creates, renames and removes files inside a project', async () => {

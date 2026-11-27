@@ -9,6 +9,7 @@ import {
   type TaskStartResult,
   type TaskView
 } from '@shared/types'
+import { t, tn } from '@/i18n'
 import { isToday } from '@/services/taskFormat'
 import { useDevicesStore } from './devices'
 import { scriptError } from './scripts'
@@ -122,8 +123,8 @@ export const useTasksStore = defineStore('tasks', () => {
   }
 
   function startedText(result: TaskStartResult): string {
-    const skipped = result.skipped.length ? `,${result.skipped.length} 台已在运行,已跳过` : ''
-    return `已在 ${result.started.length} 台设备上启动${skipped}`
+    const skipped = result.skipped.length ? tn('tasks.store.startedSkipped', result.skipped.length) : ''
+    return tn('tasks.store.started', result.started.length, { skipped })
   }
 
   /** Throws a readable error, so the editor can show it next to the form. */
@@ -164,7 +165,7 @@ export const useTasksStore = defineStore('tasks', () => {
 
   async function exportLog(id: string, serial?: string): Promise<void> {
     const path = await guarded(() => window.scrctl.tasks.exportLog(id, serial))
-    if (path) ui.notify(`日志已导出到 ${path}`, 'success')
+    if (path) ui.notify(t('tasks.store.logExported', { path }), 'success')
   }
 
   /** Label used in the task window: model and the stable number, or the serial of a forgotten device. */

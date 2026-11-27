@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 import type { TaskSchedule } from './types'
 
 /** A daily run is skipped when the app was not running within this window after its time (as in QtScrcpy). */
@@ -36,17 +37,17 @@ export function validateSchedule(schedule: TaskSchedule): string | null {
     case 'manual':
       return null
     case 'once':
-      return parseAt(schedule.at) ? null : '请设置有效的执行时间'
+      return parseAt(schedule.at) ? null : tr('schedule.invalidAt')
     case 'interval': {
       const every = schedule.everyMinutes
       return Number.isInteger(every) && (every as number) >= 1 && (every as number) <= 7 * 24 * 60
         ? null
-        : '间隔需要是 1 分钟到 7 天之间的整数'
+        : tr('schedule.invalidInterval')
     }
     case 'daily':
-      return TIME_RE.test(schedule.time ?? '') ? null : '请设置有效的每日执行时间'
+      return TIME_RE.test(schedule.time ?? '') ? null : tr('schedule.invalidDaily')
     default:
-      return '未知的调度方式'
+      return tr('schedule.unknownKind')
   }
 }
 
@@ -125,13 +126,15 @@ export function scheduleText(schedule: TaskSchedule): string {
   switch (schedule.kind) {
     case 'once': {
       const at = parseAt(schedule.at)
-      return at ? `一次 · ${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}` : '一次'
+      return at
+        ? tr('schedule.onceAt', { date: `${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}` })
+        : tr('schedule.once')
     }
     case 'interval':
-      return `每 ${schedule.everyMinutes ?? '?'} 分钟`
+      return tr('schedule.every', { n: schedule.everyMinutes ?? '?' })
     case 'daily':
-      return `每天 ${schedule.time ?? '??:??'}`
+      return tr('schedule.daily', { time: schedule.time ?? '??:??' })
     default:
-      return '仅手动'
+      return tr('schedule.manualOnly')
   }
 }

@@ -1,93 +1,137 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   DEFAULT_SETTINGS,
   EDITOR_FONT_SIZE_RANGE,
   UI_ZOOM_OPTIONS,
   useSettingsStore,
   type AppSettings,
-  type Encoder,
   type ThemeMode
 } from '@/stores/settings'
+import { scriptError } from '@/stores/scripts'
 import { useUiStore } from '@/stores/ui'
-import { EDITOR_FONTS } from '@/services/appearance'
+import { EDITOR_FONTS, previewTheme, restoreAppearance } from '@/services/appearance'
+import { LANGUAGE_PREFERENCES, type LanguagePreference } from '@shared/i18n'
+import { pickStreamSettings, type StreamSettings } from '@shared/stream'
+import { DEFAULT_ADB_CONFIG, parseAdbConfig, toAdbForm, type AdbForm } from '@shared/adb'
+import AdbSettings from '@/components/AdbSettings.vue'
+import StreamParamsForm from '@/components/StreamParamsForm.vue'
 
 type TabId = 'general' | 'stream' | 'adb' | 'automation' | 'network' | 'storage'
 
+const { t } = useI18n()
 const ui = useUiStore()
 const store = useSettingsStore()
 
-const tab = ref<TabId>('stream')
+const tab = ref<TabId>('general')
 const draft = ref<AppSettings>({ ...store.settings })
 
-const tabs: { id: TabId; icon: string; label: string }[] = [
-  { id: 'general', icon: 'settings', label: '通用设置' },
-  { id: 'stream', icon: 'cast', label: '投屏与编码' },
-  { id: 'adb', icon: 'cable', label: 'ADB 与底层连接' },
-  { id: 'automation', icon: 'security', label: '自动化与防封策略' },
-  { id: 'network', icon: 'hub', label: '网络与代理池' },
-  { id: 'storage', icon: 'database', label: '存储与备份' }
-]
+// the adb settings live in the main process (it needs them before any window exists), so they are loaded
+// when the dialog opens and sent back on save
+const adbForm = ref<AdbForm>(toAdbForm(DEFAULT_ADB_CONFIG))
+let adbLoaded = JSON.stringify(adbForm.value)
 
-const themes: { id: ThemeMode; name: string; icon: string; desc: string }[] = [
-  { id: 'dark', name: '深色', icon: 'dark_mode', desc: '默认外观，长时间盯屏操控更舒适。' },
-  { id: 'light', name: '浅色', icon: 'light_mode', desc: '白底深字，适合明亮的办公环境。' },
-  { id: 'system', name: '跟随系统', icon: 'contrast', desc: '随系统的外观设置自动切换。' }
-]
+const tabs = computed<{ id: TabId; icon: string; label: string }[]>(() => [
+  { id: 'general', icon: 'settings', label: t('settings.tabs.general') },
+  { id: 'stream', icon: 'cast', label: t('settings.tabs.stream') },
+  { id: 'adb', icon: 'cable', label: t('settings.tabs.adb') },
+  { id: 'automation', icon: 'security', label: t('settings.tabs.automation') },
+  { id: 'network', icon: 'hub', label: t('settings.tabs.network') },
+  { id: 'storage', icon: 'database', label: t('settings.tabs.storage') }
+])
 
-const uiFonts: { id: AppSettings['uiFont']; label: string }[] = [
-  { id: 'default', label: '默认（Manrope + 中文黑体）' },
-  { id: 'system', label: '系统字体' }
-]
+// the language names are shown in their own language, so that they can be found when the UI is in a language you cannot read
+const languages = computed<{ id: LanguagePreference; label: string }[]>(() =>
+  LANGUAGE_PREFERENCES.map((id) => ({
+    id,
+    label: id === 'system' ? t('settings.languageSystem') : id === 'zh-CN' ? '简体中文' : 'English'
+  }))
+)
 
-const editorFonts: { id: AppSettings['editorFont']; label: string }[] = [
-  { id: 'mono', label: 'JetBrains Mono（等宽）' },
-  { id: 'system', label: '系统等宽字体' }
-]
+const themes = computed<{ id: ThemeMode; name: string; icon: string; desc: string }[]>(() => [
+  { id: 'dark', name: t('settings.themeDark'), icon: 'dark_mode', desc: t('settings.themeDarkDesc') },
+  { id: 'light', name: t('settings.themeLight'), icon: 'light_mode', desc: t('settings.themeLightDesc') },
+  { id: 'system', name: t('settings.themeSystem'), icon: 'contrast', desc: t('settings.themeSystemDesc') }
+])
 
-const encoders: { id: Encoder; name: string; badge: string; badgeClass: string; desc: string; supported: boolean }[] = [
-  {
-    id: 'h264',
-    name: 'H.264 (AVC)',
-    badge: '推荐',
-    badgeClass: 'border-emerald-500/30 bg-emerald-500/20 text-emerald-400',
-    desc: '极低延迟与最高的真机兼容性,适合大规模批量同屏操控。',
-    supported: true
-  },
-  {
-    id: 'h265',
-    name: 'H.265 (HEVC)',
-    badge: '省流30%',
-    badgeClass: 'border-blue-500/20 bg-blue-500/10 text-blue-400',
-    desc: '带宽占用降低,需要手机与客户端显卡同时支持硬解。',
-    supported: false
-  },
-  {
-    id: 'av1',
-    name: 'AV1 (实验)',
-    badge: 'Beta',
-    badgeClass: 'bg-white/10 text-slate-400',
-    desc: '下一代免版税开源编码,仅限 Android 14+ 及较新 GPU 环境。',
-    supported: false
+const uiFonts = computed<{ id: AppSettings['uiFont']; label: string }[]>(() => [
+  { id: 'default', label: t('settings.uiFontDefault') },
+  { id: 'system', label: t('settings.fontSystem') }
+])
+
+const editorFonts = computed<{ id: AppSettings['editorFont']; label: string }[]>(() => [
+  { id: 'mono', label: t('settings.editorFontMono') },
+  { id: 'system', label: t('settings.editorFontSystem') }
+])
+
+// the script library workspace lives in the main process: `savedWorkspace` is what is in force, `workspace` the edited choice
+const savedWorkspace = ref<string | null>(null)
+const workspace = ref<string | null>(null)
+
+async function loadWorkspace(): Promise<void> {
+  try {
+    savedWorkspace.value = await window.scrctl.scripts.workspace()
+  } catch {
+    savedWorkspace.value = null
   }
-]
+  workspace.value = savedWorkspace.value
+}
+
+async function chooseWorkspace(): Promise<void> {
+  try {
+    const picked = await window.scrctl.scripts.pickWorkspace()
+    if (picked) workspace.value = picked
+  } catch (error) {
+    ui.notify(scriptError(error), 'error')
+  }
+}
 
 // each time the dialog opens, edit a fresh copy of the saved settings
 watch(
   () => ui.settingsOpen,
   (open) => {
-    if (open) draft.value = { ...store.settings }
+    if (open) {
+      draft.value = { ...store.settings }
+      tab.value = 'general'
+      void loadWorkspace()
+    }
   }
 )
 
+// the theme is painted at once so it can be judged, and thrown away unless the dialog is saved
+watch(
+  () => draft.value.theme,
+  (theme) => {
+    if (ui.settingsOpen) previewTheme(theme)
+  }
+)
+
+// the stream defaults are edited with the same form as the parameters of a single device
+const streamDraft = computed<StreamSettings>({
+  get: () => pickStreamSettings(draft.value),
+  set: (value) => {
+    draft.value = { ...draft.value, ...value }
+  }
+})
+
 function close(): void {
+  restoreAppearance()
   ui.settingsOpen = false
 }
 
-function save(): void {
+async function save(): Promise<void> {
+  if (workspace.value && workspace.value !== savedWorkspace.value) {
+    try {
+      await window.scrctl.scripts.setWorkspace(workspace.value)
+    } catch (error) {
+      ui.notify(scriptError(error), 'error')
+      return
+    }
+  }
   store.save(draft.value)
-  close()
-  ui.notify('设置已保存', 'success')
+  ui.settingsOpen = false
+  ui.notify(t('settings.saved'), 'success')
 }
 
 function reset(): void {
@@ -95,7 +139,9 @@ function reset(): void {
 }
 
 function exportJson(): void {
-  const blob = new Blob([JSON.stringify(draft.value, null, 2)], { type: 'application/json' })
+  const adb = parseAdbConfig(adbForm.value)
+  const exported = { ...draft.value, adb: 'config' in adb ? adb.config : adbForm.value }
+  const blob = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -129,10 +175,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           </div>
           <div>
             <div class="flex items-center gap-2">
-              <h3 class="text-sm font-bold tracking-wide text-white">系统与群控配置</h3>
+              <h3 class="text-sm font-bold tracking-wide text-white">{{ t('settings.title') }}</h3>
               <span class="font-mono text-[11px] text-slate-400">/ Preferences</span>
             </div>
-            <p class="mt-0.5 text-[11px] text-slate-400">全局视频编码、ADB 连接通道与批量任务运行策略配置</p>
+            <p class="mt-0.5 text-[11px] text-slate-400">{{ t('settings.subtitle') }}</p>
           </div>
         </div>
         <div class="flex items-center gap-2">
@@ -140,11 +186,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             class="flex items-center gap-1 rounded border border-white/10 px-2.5 py-1 text-xs text-slate-400 transition-colors hover:bg-white/5 hover:text-white"
             @click="reset"
           >
-            <span class="material-symbols-outlined text-sm">restart_alt</span>恢复默认
+            <span class="material-symbols-outlined text-sm">restart_alt</span>{{ t('settings.reset') }}
           </button>
           <button
             class="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
-            title="关闭"
+            :title="t('common.close')"
             @click="close"
           >
             <span class="material-symbols-outlined text-lg">close</span>
@@ -156,17 +202,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <!-- tabs -->
         <div class="flex w-48 shrink-0 flex-col gap-1 border-r border-white/5 bg-[#0c101c] p-3">
           <button
-            v-for="t in tabs"
-            :key="t.id"
+            v-for="tb in tabs"
+            :key="tb.id"
             class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition-colors"
             :class="
-              tab === t.id
+              tab === tb.id
                 ? 'bg-primary font-bold text-white shadow-sm shadow-primary/30'
                 : 'font-medium text-slate-400 hover:bg-white/5 hover:text-white'
             "
-            @click="tab = t.id"
+            @click="tab = tb.id"
           >
-            <span class="material-symbols-outlined text-base">{{ t.icon }}</span>{{ t.label }}
+            <span class="material-symbols-outlined text-base">{{ tb.icon }}</span>{{ tb.label }}
           </button>
         </div>
 
@@ -175,42 +221,65 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           <template v-if="tab === 'general'">
             <div class="flex items-center justify-between border-b border-white/5 pb-3">
               <div class="space-y-0.5">
-                <h4 class="text-xs font-bold tracking-wider text-white uppercase">外观与字体</h4>
-                <p class="text-xs text-slate-400">颜色主题、界面缩放与字体，保存后作用于所有窗口</p>
+                <h4 class="text-xs font-bold tracking-wider text-white uppercase">{{ t('settings.languageSection') }}</h4>
+                <p class="text-xs text-slate-400">{{ t('settings.languageDesc') }}</p>
+              </div>
+            </div>
+
+            <div class="space-y-1.5 rounded-lg border border-white/10 bg-white/5 p-3">
+              <label class="flex items-center gap-1.5 text-xs font-bold text-slate-300">
+                <span class="material-symbols-outlined text-sm text-primary">language</span>{{ t('settings.language') }}
+              </label>
+              <select
+                v-model="draft.language"
+                class="w-full rounded border border-white/10 bg-[#131929] px-2.5 py-1.5 text-xs text-white outline-none focus:border-primary"
+              >
+                <option v-for="l in languages" :key="l.id" :value="l.id">{{ l.label }}</option>
+              </select>
+            </div>
+
+            <div class="flex items-center justify-between border-b border-white/5 pb-3">
+              <div class="space-y-0.5">
+                <h4 class="text-xs font-bold tracking-wider text-white uppercase">{{ t('settings.appearance') }}</h4>
+                <p class="text-xs text-slate-400">{{ t('settings.appearanceDesc') }}</p>
               </div>
             </div>
 
             <div class="space-y-2">
               <label class="flex items-center gap-1.5 text-xs font-bold text-slate-300">
-                <span class="material-symbols-outlined text-sm text-primary">palette</span>颜色主题
+                <span class="material-symbols-outlined text-sm text-primary">palette</span>{{ t('settings.theme') }}
               </label>
               <div class="grid grid-cols-3 gap-3">
                 <button
-                  v-for="t in themes"
-                  :key="t.id"
+                  v-for="th in themes"
+                  :key="th.id"
                   type="button"
-                  class="flex cursor-pointer flex-col gap-2 rounded-lg border p-3 text-left whitespace-normal! transition-all hover:border-white/20"
-                  :class="draft.theme === t.id ? 'border-2 border-primary bg-primary/10' : 'border-white/10 bg-white/5'"
-                  @click="draft.theme = t.id"
+                  class="flex cursor-pointer flex-col gap-2 rounded-lg border-2 p-3 text-left whitespace-normal! transition-colors"
+                  :class="
+                    draft.theme === th.id
+                      ? 'border-primary bg-primary/10'
+                      : 'border-white/10 bg-white/5 hover:border-white/20'
+                  "
+                  @click="draft.theme = th.id"
                 >
                   <div class="flex items-center gap-2">
                     <span
                       class="material-symbols-outlined text-base"
-                      :class="draft.theme === t.id ? 'text-primary' : 'text-slate-400'"
-                      >{{ t.icon }}</span
+                      :class="draft.theme === th.id ? 'text-primary' : 'text-slate-400'"
+                      >{{ th.icon }}</span
                     >
-                    <span class="text-xs font-bold" :class="draft.theme === t.id ? 'text-white' : 'text-slate-200'">
-                      {{ t.name }}
+                    <span class="text-xs font-bold" :class="draft.theme === th.id ? 'text-white' : 'text-slate-200'">
+                      {{ th.name }}
                     </span>
                   </div>
-                  <p class="text-[11px] leading-relaxed text-slate-400">{{ t.desc }}</p>
+                  <p class="text-[11px] leading-relaxed text-slate-400">{{ th.desc }}</p>
                 </button>
               </div>
             </div>
 
             <div class="grid grid-cols-2 gap-3">
               <div class="space-y-1.5 rounded-lg border border-white/10 bg-white/5 p-3">
-                <label class="text-xs font-bold text-slate-300">界面缩放</label>
+                <label class="text-xs font-bold text-slate-300">{{ t('settings.uiZoom') }}</label>
                 <select
                   v-model.number="draft.uiZoom"
                   class="w-full rounded border border-white/10 bg-[#131929] px-2.5 py-1.5 text-xs text-white outline-none focus:border-primary"
@@ -219,7 +288,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                 </select>
               </div>
               <div class="space-y-1.5 rounded-lg border border-white/10 bg-white/5 p-3">
-                <label class="text-xs font-bold text-slate-300">界面字体</label>
+                <label class="text-xs font-bold text-slate-300">{{ t('settings.uiFont') }}</label>
                 <select
                   v-model="draft.uiFont"
                   class="w-full rounded border border-white/10 bg-[#131929] px-2.5 py-1.5 text-xs text-white outline-none focus:border-primary"
@@ -231,11 +300,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
             <div class="space-y-3">
               <label class="flex items-center gap-1.5 text-xs font-bold text-slate-300">
-                <span class="material-symbols-outlined text-sm text-primary">code</span>脚本编辑器字体
+                <span class="material-symbols-outlined text-sm text-primary">code</span>{{ t('settings.editorFontTitle') }}
               </label>
               <div class="grid grid-cols-2 gap-3">
                 <div class="space-y-1.5 rounded-lg border border-white/10 bg-white/5 p-3">
-                  <span class="text-[11px] text-slate-400">字体族</span>
+                  <span class="text-[11px] text-slate-400">{{ t('settings.fontFamily') }}</span>
                   <select
                     v-model="draft.editorFont"
                     class="w-full rounded border border-white/10 bg-[#131929] px-2.5 py-1.5 text-xs text-white outline-none focus:border-primary"
@@ -245,7 +314,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                 </div>
                 <div class="space-y-1.5 rounded-lg border border-white/10 bg-white/5 p-3">
                   <div class="flex items-center justify-between">
-                    <span class="text-[11px] text-slate-400">字号</span>
+                    <span class="text-[11px] text-slate-400">{{ t('settings.fontSize') }}</span>
                     <span class="rounded border border-primary/20 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
                       {{ draft.editorFontSize }} px
                     </span>
@@ -265,29 +334,32 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                 :style="{ fontFamily: EDITOR_FONTS[draft.editorFont], fontSize: draft.editorFontSize + 'px' }"
               >
                 <div><span class="text-blue-400">function</span> <span class="text-slate-100">tap</span>(x, y) {</div>
-                <div>&nbsp;&nbsp;<span class="text-emerald-400">'hello'</span>; <span class="text-amber-300">420</span>; <span class="text-slate-500">// 预览</span></div>
+                <div>&nbsp;&nbsp;<span class="text-emerald-400">'hello'</span>; <span class="text-amber-300">420</span>; <span class="text-slate-500">// {{ t('settings.preview') }}</span></div>
                 <div>}</div>
               </div>
             </div>
 
             <div class="space-y-1 text-[11px] text-slate-500">
-              <p>界面字体只影响界面文字，缩放会整体放大或缩小窗口内容。</p>
+              <p>{{ t('settings.appearanceNote') }}</p>
             </div>
           </template>
 
-          <template v-if="tab === 'stream'">
+          <template v-else-if="tab === 'stream'">
             <div class="flex items-center justify-between border-b border-white/5 pb-3">
               <div class="space-y-0.5">
                 <h4 class="flex items-center gap-2 text-xs font-bold tracking-wider text-white uppercase">
-                  投屏渲染与视频编码策略
+                  {{ t('settings.streamTitle') }}
                   <span class="rounded border border-primary/30 bg-primary/20 px-2 py-0.5 text-[10px] font-normal text-blue-300">
-                    实时低延迟模式
+                    {{ t('settings.streamBadge') }}
                   </span>
                 </h4>
-                <p class="text-xs text-slate-400">控制设备阵列画面推送的视频流压缩格式与显示流畅度指标</p>
+                <p class="text-xs text-slate-400">{{ t('settings.streamDesc') }}</p>
               </div>
-              <label class="flex cursor-pointer items-center gap-2">
-                <span class="text-xs text-slate-300">后台自动降帧</span>
+              <label
+                class="flex cursor-pointer items-center gap-2"
+                :title="t('settings.autoThrottleTitle')"
+              >
+                <span class="text-xs text-slate-300">{{ t('settings.autoThrottle') }}</span>
                 <input
                   v-model="draft.autoThrottle"
                   type="checkbox"
@@ -296,84 +368,79 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               </label>
             </div>
 
-            <div class="space-y-2">
+            <StreamParamsForm v-model="streamDraft" />
+
+            <!-- client options, the same for every device -->
+            <div class="space-y-3">
               <label class="flex items-center gap-1.5 text-xs font-bold text-slate-300">
-                <span class="material-symbols-outlined text-sm text-primary">videocam</span>视频传输编码器 (Encoder)
+                <span class="material-symbols-outlined text-sm text-primary">desktop_windows</span>{{ t('settings.clientOptions') }}
               </label>
-              <div class="grid grid-cols-3 gap-3">
-                <button
-                  v-for="e in encoders"
-                  :key="e.id"
-                  type="button"
-                  :disabled="!e.supported"
-                  class="flex flex-col justify-between rounded-lg border p-3 text-left transition-all"
-                  :class="[
-                    draft.encoder === e.id ? 'border-2 border-primary bg-primary/10' : 'border-white/10 bg-white/5',
-                    e.supported ? 'cursor-pointer hover:border-white/20' : 'cursor-not-allowed opacity-50'
-                  ]"
-                  :title="e.supported ? '' : '当前版本暂不支持'"
-                  @click="e.supported && (draft.encoder = e.id)"
+              <div class="grid grid-cols-2 gap-3">
+                <label class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-white/10 bg-white/5 p-3">
+                  <input v-model="draft.hardwareDecode" type="checkbox" class="mt-0.5 h-4 w-4 rounded border-white/20 bg-white/10 accent-primary" />
+                  <span class="space-y-0.5 whitespace-normal!">
+                    <span class="block text-xs font-bold text-slate-200">{{ t('settings.hardwareDecode') }}</span>
+                    <span class="block text-[11px] text-slate-500">{{ t('settings.hardwareDecodeDesc') }}</span>
+                  </span>
+                </label>
+                <label class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-white/10 bg-white/5 p-3">
+                  <input v-model="draft.showFps" type="checkbox" class="mt-0.5 h-4 w-4 rounded border-white/20 bg-white/10 accent-primary" />
+                  <span class="space-y-0.5 whitespace-normal!">
+                    <span class="block text-xs font-bold text-slate-200">{{ t('settings.showFps') }}</span>
+                    <span class="block text-[11px] text-slate-500">{{ t('settings.showFpsDesc') }}</span>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div class="space-y-1 text-[11px] text-slate-500">
+              <p>{{ t('settings.streamNote3') }}</p>
+            </div>
+          </template>
+
+          <template v-else-if="tab === 'storage'">
+            <div class="flex items-center justify-between border-b border-white/5 pb-3">
+              <div class="space-y-0.5">
+                <h4 class="text-xs font-bold tracking-wider text-white uppercase">{{ t('settings.workspaceSection') }}</h4>
+                <p class="text-xs text-slate-400">{{ t('settings.workspaceDesc') }}</p>
+              </div>
+            </div>
+
+            <div class="space-y-1.5 rounded-lg border border-white/10 bg-white/5 p-3">
+              <label class="flex items-center gap-1.5 text-xs font-bold text-slate-300">
+                <span class="material-symbols-outlined text-sm text-primary">folder_open</span>{{ t('settings.workspacePath') }}
+              </label>
+              <div class="flex items-center gap-2">
+                <div
+                  class="min-w-0 flex-1 truncate rounded border border-white/10 bg-[#131929] px-2.5 py-1.5 font-mono text-xs"
+                  :class="workspace ? 'text-white' : 'text-slate-500'"
+                  :title="workspace ?? ''"
                 >
-                  <div class="flex w-full items-center justify-between">
-                    <span class="text-xs font-bold" :class="draft.encoder === e.id ? 'text-white' : 'text-slate-200'">
-                      {{ e.name }}
-                    </span>
-                    <span class="rounded border px-1.5 text-[10px]" :class="e.badgeClass">{{ e.badge }}</span>
-                  </div>
-                  <p class="mt-1.5 text-[11px] leading-relaxed text-slate-400">{{ e.desc }}</p>
+                  {{ workspace ?? t('settings.workspaceNone') }}
+                </div>
+                <button
+                  type="button"
+                  class="flex shrink-0 items-center gap-1 rounded border border-white/10 px-3 py-1.5 text-xs text-slate-200 transition-colors hover:bg-white/10"
+                  @click="chooseWorkspace"
+                >
+                  <span class="material-symbols-outlined text-sm">folder</span>{{ t('settings.workspaceChoose') }}
                 </button>
               </div>
             </div>
 
-            <div class="space-y-4 pt-1">
-              <div class="space-y-2">
-                <div class="flex items-center justify-between">
-                  <label class="text-xs font-bold text-slate-300">最大投屏刷新率 (Frame Rate)</label>
-                  <span class="rounded border border-primary/20 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
-                    {{ draft.maxFps }} FPS
-                  </span>
-                </div>
-                <input
-                  v-model.number="draft.maxFps"
-                  type="range"
-                  min="15"
-                  max="60"
-                  step="5"
-                  class="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-800 accent-primary"
-                />
-                <div class="flex justify-between font-mono text-[10px] text-slate-500">
-                  <span>15 FPS (省CPU)</span><span>30 FPS</span><span>45 FPS (平衡)</span><span>60 FPS (流畅)</span>
-                </div>
-              </div>
-
-              <div class="space-y-2">
-                <div class="flex items-center justify-between">
-                  <label class="text-xs font-bold text-slate-300">单个设备视频推流码率限制 (Bitrate Limit)</label>
-                  <span class="rounded border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 font-mono text-xs font-bold text-emerald-400">
-                    {{ draft.bitrateMbps }} Mbps
-                  </span>
-                </div>
-                <input
-                  v-model.number="draft.bitrateMbps"
-                  type="range"
-                  min="1"
-                  max="16"
-                  step="1"
-                  class="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-800 accent-primary"
-                />
-                <div class="flex justify-between font-mono text-[10px] text-slate-500">
-                  <span>1 Mbps (极速百台)</span><span>4 Mbps (推荐默认)</span><span>8 Mbps</span><span>16 Mbps (超清画质)</span>
-                </div>
-              </div>
+            <div class="space-y-1 text-[11px] text-slate-500">
+              <p>{{ t('settings.workspaceNote') }}</p>
             </div>
           </template>
+
+          <AdbSettings v-else-if="tab === 'adb'" v-model="adbForm" />
 
           <div
             v-else
             class="flex h-full min-h-60 flex-col items-center justify-center gap-2 text-slate-600"
           >
             <span class="material-symbols-outlined text-4xl">construction</span>
-            <span class="text-xs">「{{ tabs.find((t) => t.id === tab)?.label }}」暂未实现</span>
+            <span class="text-xs">{{ t('settings.notImplemented', { name: tabs.find((tb) => tb.id === tab)?.label ?? '' }) }}</span>
           </div>
         </div>
       </div>
@@ -384,20 +451,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           class="flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
           @click="exportJson"
         >
-          <span class="material-symbols-outlined text-sm">file_download</span>导出配置 JSON
+          <span class="material-symbols-outlined text-sm">file_download</span>{{ t('settings.exportJson') }}
         </button>
         <div class="flex items-center gap-3">
           <button
             class="rounded-lg px-4 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:bg-white/5 hover:text-white"
             @click="close"
           >
-            取消
+            {{ t('common.cancel') }}
           </button>
           <button
             class="flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-5 py-1.5 text-xs font-bold text-white shadow-lg shadow-primary/30 transition-all hover:bg-blue-700"
             @click="save"
           >
-            <span class="material-symbols-outlined text-sm">check_circle</span>保存
+            <span class="material-symbols-outlined text-sm">check_circle</span>{{ t('common.save') }}
           </button>
         </div>
       </div>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { languageOf, useScriptsStore } from '@/stores/scripts'
 
+const { t } = useI18n()
 const scripts = useScriptsStore()
 </script>
 
@@ -11,20 +13,20 @@ const scripts = useScriptsStore()
     <div class="flex min-w-0 items-center gap-4">
       <span class="hidden items-center gap-1 lg:flex">
         <span class="material-symbols-outlined text-[13px]">edit_note</span>
-        本地草稿
+        {{ t('studio.status.draft') }}
       </span>
       <button class="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 hover:bg-white/10" @click="scripts.showProblems()">
         <span class="material-symbols-outlined text-[13px]">cancel</span>
-        {{ scripts.errorCount }} 错误
+        {{ t('studio.status.errors', { n: scripts.errorCount }, scripts.errorCount) }}
         <span class="material-symbols-outlined ml-1 text-[13px]">warning</span>
-        {{ scripts.warningCount }} 警告
+        {{ t('studio.status.warnings', { n: scripts.warningCount }, scripts.warningCount) }}
       </button>
     </div>
     <div class="flex shrink-0 items-center gap-4">
-      <span>行 {{ scripts.cursor.line }}, 列 {{ scripts.cursor.col }}</span>
-      <span class="hidden xl:inline">空格: 2</span>
+      <span>{{ t('studio.status.position', { line: scripts.cursor.line, col: scripts.cursor.col }) }}</span>
+      <span class="hidden xl:inline">{{ t('studio.status.spaces', { n: 2 }) }}</span>
       <span class="hidden xl:inline">UTF-8</span>
-      <span>{{ scripts.activeTab ? languageOf(scripts.activeTab.path) : '纯文本' }}</span>
+      <span>{{ scripts.activeTab ? languageOf(scripts.activeTab.path) : t('studio.plainText') }}</span>
     </div>
   </footer>
 </template>

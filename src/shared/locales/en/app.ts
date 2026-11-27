@@ -1,0 +1,126 @@
+import type zhCN from '../zh-CN/app.ts'
+
+const app: typeof zhCN = {
+  common: {
+    cancel: 'Cancel',
+    ok: 'OK',
+    save: 'Save',
+    close: 'Close',
+    delete: 'Delete',
+    create: 'Create',
+    confirm: 'Confirm',
+    back: 'Back',
+    unknown: 'Unknown'
+  },
+  toolbar: {
+    basic: 'Basic controls',
+    bulk: 'Bulk actions',
+    advanced: 'Advanced',
+    selectAll: 'Select all',
+    deselectAll: 'Deselect all',
+    reboot: 'Reboot',
+    disconnect: 'Disconnect',
+    disconnectTitle: 'Disconnect the selected wireless devices from adb',
+    delete: 'Remove',
+    deleteTitle: 'Remove the selected offline devices (disconnects them from adb first)',
+    shutdown: 'Power off',
+    install: 'Install',
+    uninstall: 'Uninstall',
+    clean: 'Clean',
+    upload: 'Upload',
+    sync: 'Screen sync',
+    syncTitleOn: 'Click to turn screen sync off',
+    syncTitleOff: 'When on, actions in a device window are mirrored to all selected devices',
+    syncNeedSelection: 'Screen sync: select the devices to sync first, then operate in any device window',
+    syncOn: 'Screen sync is on, {n} device follows your actions | Screen sync is on, {n} devices follow your actions',
+    syncOff: 'Screen sync is off',
+    tasks: 'Tasks',
+    scripts: 'Scripts',
+    searchPlaceholder: 'Search by device ID, model, serial number or connection...',
+    taskCenter: 'Task center',
+    runningCount: '{n} running',
+    groupAll: 'Group: All groups',
+    groupUngrouped: 'Group: Ungrouped devices',
+    groupNamed: 'Group: {name}',
+    osAll: 'OS version: All',
+    statusAll: 'Status: All',
+    statusOnline: 'Status: Online',
+    statusOffline: 'Status: Offline',
+    statusAbnormal: 'Status: Abnormal',
+    viewLarge: 'Large grid view',
+    viewCompact: 'Compact grid view',
+    viewList: 'Detailed list view'
+  },
+  sidebar: {
+    appName: 'Group Control Pro',
+    deviceViews: 'Device views',
+    allDevices: 'All devices',
+    ungrouped: 'Ungrouped devices',
+    customGroups: 'Custom groups',
+    newGroup: 'New group',
+    groupName: 'Group name',
+    create: 'Create',
+    noGroups: 'No groups yet, click + at the top right to add one',
+    settings: 'Settings'
+  },
+  status: {
+    summary: 'Devices {total} · Online {online} · Shown {shown} · Selected {selected}'
+  },
+  group: {
+    rename: 'Rename group',
+    renameShort: 'Rename',
+    newChild: 'New subgroup',
+    newChildTitle: 'New subgroup under "{name}"',
+    addSelected: 'Add the selected devices to this group',
+    selectAll: 'Select the whole group',
+    needSelection: 'Select the devices to add to this group on the right first',
+    added: 'Added {n} device to "{name}" | Added {n} devices to "{name}"',
+    deleteTitle: 'Delete group "{name}"?',
+    deleteMessage: 'Devices in the group become ungrouped and its subgroups are deleted too.',
+    collapse: 'Collapse',
+    expand: 'Expand'
+  },
+  batch: {
+    actions: {
+      reboot: 'Reboot',
+      shutdown: 'Power off',
+      install: 'Install',
+      uninstall: 'Uninstall',
+      clean: 'Clean',
+      upload: 'Upload',
+      reconnect: 'Reconnect',
+      disconnect: 'Disconnect'
+    },
+    noWireless: 'None of the selected devices is connected wirelessly',
+    noneAvailable: 'None of the selected devices is available right now',
+    selectFirst: 'Select devices first',
+    mockUnsupported: 'Demo data does not support this action',
+    confirm: '{action} {n} device? | {action} {n} devices?',
+    pickApk: 'Choose the APK to install',
+    apkFilter: 'Android package',
+    pickUpload: 'Choose the file to upload',
+    uninstallTitle: 'Uninstall app ({n} device) | Uninstall app ({n} devices)',
+    packagePlaceholder: 'Package name, e.g. com.example.app',
+    progressFailed: ', {n} failed',
+    resultFailed: '{ok} succeeded, {n} failed ({reason})',
+    resultDone: '{n} device done | {n} devices done',
+    removeNeedSelection: 'Remove: select devices first',
+    removeOnlyOffline: 'Remove: only offline devices can be removed, disconnect online devices first',
+    removeSkippedNote: '{n} device that is not offline will be skipped. | {n} devices that are not offline will be skipped.',
+    removeTitle: 'Remove devices',
+    removeMessage:
+      'Disconnect {n} offline device from adb and remove it from the list? It will show up again once reconnected.{note} | Disconnect {n} offline devices from adb and remove them from the list? They will show up again once reconnected.{note}',
+    removePartial: 'Remove: removed {n}, {kept} not removed{reason}',
+    removeDone: 'Remove: removed {n} offline device{skipped} | Remove: removed {n} offline devices{skipped}',
+    removeDoneSkipped: ', skipped {n}'
+  },
+  mock: {
+    groupWarmup: 'Account warm-up',
+    groupDm: 'DM marketing',
+    groupNew: 'New device tests',
+    groupIos: 'iOS tests',
+    groupAndroid: 'Android tests'
+  }
+}
+
+export default app

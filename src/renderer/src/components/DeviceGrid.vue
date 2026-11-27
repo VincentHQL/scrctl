@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import DeviceTile from './DeviceTile.vue'
-import { removeOfflineDevice, runBatchAction } from '@/services/actions'
+import { runBatchAction } from '@/services/actions'
 import { useFiltersStore } from '@/stores/filters'
 import { useSelectionStore } from '@/stores/selection'
 import { useTasksStore } from '@/stores/tasks'
@@ -9,6 +10,7 @@ import { useUiStore } from '@/stores/ui'
 import { useGroupsStore } from '@/stores/groups'
 import type { DeviceView } from '@/types'
 
+const { t } = useI18n()
 const filters = useFiltersStore()
 const selection = useSelectionStore()
 const tasks = useTasksStore()
@@ -17,7 +19,11 @@ const groups = useGroupsStore()
 
 const compact = computed(() => filters.viewMode === 'compact')
 
-const STATE_LABEL = { online: '在线', offline: '离线', abnormal: '异常' } as const
+const stateLabel = computed(() => ({
+  online: t('device.stateOnline'),
+  offline: t('device.stateOffline'),
+  abnormal: t('device.stateAbnormal')
+}))
 const STATE_STYLE = {
   online: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
   offline: 'text-slate-400 bg-white/5 border-white/10',
@@ -39,7 +45,7 @@ function toggleAll(): void {
 
 function groupName(serial: string): string {
   const id = groups.groupOf(serial)
-  return id ? (groups.byId.get(id)?.name ?? '-') : '未分组'
+  return id ? (groups.byId.get(id)?.name ?? '-') : t('device.ungrouped')
 }
 </script>
 
@@ -53,7 +59,7 @@ function groupName(serial: string): string {
         @click="ui.addDeviceOpen = true"
       >
         <span class="material-symbols-outlined mb-2 text-3xl text-slate-700">add_circle</span>
-        <span class="text-[11px] font-bold text-slate-600">添加设备</span>
+        <span class="text-[11px] font-bold text-slate-600">{{ t('device.add') }}</span>
       </button>
     </div>
 
@@ -65,13 +71,13 @@ function groupName(serial: string): string {
             <input type="checkbox" class="rounded border-white/20 bg-white/5" :checked="allSelected" @change="toggleAll" />
           </th>
           <th class="py-2">ID</th>
-          <th class="py-2">机型</th>
-          <th class="py-2">系统</th>
-          <th class="py-2">连接</th>
-          <th class="py-2">状态</th>
-          <th class="py-2">分组</th>
-          <th class="py-2">任务</th>
-          <th class="py-2 pr-2 text-right">操作</th>
+          <th class="py-2">{{ t('device.model') }}</th>
+          <th class="py-2">{{ t('device.system') }}</th>
+          <th class="py-2">{{ t('device.connection') }}</th>
+          <th class="py-2">{{ t('device.state') }}</th>
+          <th class="py-2">{{ t('device.group') }}</th>
+          <th class="py-2">{{ t('device.task') }}</th>
+          <th class="py-2 pr-2 text-right">{{ t('device.actions') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -97,7 +103,7 @@ function groupName(serial: string): string {
           <td class="py-2.5 font-mono text-slate-400">{{ d.connection === 'wifi' ? 'Wi-Fi' : 'USB' }}</td>
           <td class="py-2.5">
             <span class="rounded border px-1.5 py-0.5 text-[10px] font-bold" :class="STATE_STYLE[d.state]">{{
-              STATE_LABEL[d.state]
+              stateLabel[d.state]
             }}</span>
           </td>
           <td class="py-2.5 text-slate-400">{{ groupName(d.serial) }}</td>
@@ -108,23 +114,15 @@ function groupName(serial: string): string {
               class="rounded-md bg-primary px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700"
               @click="open(d)"
             >
-              打开
+              {{ t('device.open') }}
             </button>
-            <span v-else class="inline-flex justify-end gap-1.5">
-              <button
-                class="rounded-md bg-red-500/80 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-600"
-                @click="runBatchAction('reconnect', [d.serial])"
-              >
-                重连
-              </button>
-              <button
-                v-if="d.state === 'offline'"
-                class="rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-red-500/80 hover:text-white"
-                @click="removeOfflineDevice(d.serial)"
-              >
-                删除
-              </button>
-            </span>
+            <button
+              v-else
+              class="rounded-md bg-red-500/80 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-600"
+              @click="runBatchAction('reconnect', [d.serial])"
+            >
+              {{ t('device.reconnect') }}
+            </button>
           </td>
         </tr>
       </tbody>
@@ -134,7 +132,7 @@ function groupName(serial: string): string {
       v-if="!filters.filtered.length"
       class="mt-16 text-center text-sm text-slate-500"
     >
-      没有符合条件的设备。用 USB 连接设备并开启 USB 调试,或点击「添加设备」连接无线设备。
+      {{ t('device.empty') }}
     </p>
   </div>
 </template>

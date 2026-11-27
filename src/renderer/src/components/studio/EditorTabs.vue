@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { scriptError, useScriptsStore } from '@/stores/scripts'
 import { useUiStore } from '@/stores/ui'
 
+const { t } = useI18n()
 const scripts = useScriptsStore()
 const ui = useUiStore()
 
@@ -37,18 +39,18 @@ async function saveAll(): Promise<void> {
       >
         <span class="material-symbols-outlined text-[14px] text-blue-300/80">{{ icon(tab.path) }}</span>
         <span>{{ tab.name }}</span>
-        <span v-if="scripts.dirty(tab)" class="h-1.5 w-1.5 rounded-full bg-blue-400" title="未保存"></span>
-        <button class="rounded text-slate-500 hover:text-white" title="关闭" @click.stop="scripts.closeTab(tab.id)">
+        <span v-if="scripts.dirty(tab)" class="h-1.5 w-1.5 rounded-full bg-blue-400" :title="t('studio.tabs.unsaved')"></span>
+        <button class="rounded text-slate-500 hover:text-white" :title="t('common.close')" @click.stop="scripts.closeTab(tab.id)">
           <span class="material-symbols-outlined text-[14px]">close</span>
         </button>
       </div>
     </div>
     <button
       class="shrink-0 px-3 text-[11px] font-bold text-slate-400 hover:text-white"
-      title="保存全部"
+      :title="t('studio.tabs.saveAll')"
       @click="saveAll"
     >
-      全部保存
+      {{ t('studio.tabs.saveAllLabel') }}
     </button>
   </div>
 </template>

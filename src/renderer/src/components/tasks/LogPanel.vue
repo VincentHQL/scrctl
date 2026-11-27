@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { TaskLogLevel, TaskLogLine } from '@shared/types'
 import { hms } from '@/services/taskFormat'
 import { useTasksStore } from '@/stores/tasks'
@@ -7,6 +8,7 @@ import { useTasksStore } from '@/stores/tasks'
 const props = defineProps<{ taskId: string; serial: string | null }>()
 defineEmits<{ clearFocus: [] }>()
 
+const { t } = useI18n()
 const tasks = useTasksStore()
 
 interface Row {
@@ -78,7 +80,7 @@ const LEVEL_CLASS: Record<TaskLogLevel, string> = { sys: 'text-slate-600', i: 't
 const LEVEL_TAG: Record<TaskLogLevel, string> = { sys: '--', i: 'I', w: 'W', e: 'E' }
 
 const focusLabel = computed(() => {
-  if (!props.serial) return '全部设备'
+  if (!props.serial) return t('tasks.log.allDevices')
   const d = tasks.deviceLabel(props.serial)
   return d.number !== null ? `${d.name} #${d.number}` : d.name
 })
@@ -94,18 +96,18 @@ function numberOf(serial: string): string {
     <div class="flex shrink-0 items-center justify-between gap-3 border-b border-white/5 px-5 py-2 whitespace-nowrap">
       <div class="flex min-w-0 items-center gap-3">
         <span class="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
-          <span class="material-symbols-outlined text-base">terminal</span>日志
+          <span class="material-symbols-outlined text-base">terminal</span>{{ t('tasks.log.title') }}
         </span>
         <span class="truncate rounded-md bg-white/5 px-2 py-0.5 text-[11px] text-slate-300">{{ focusLabel }}</span>
-        <button v-if="serial" class="text-[11px] text-blue-400 hover:underline" @click="$emit('clearFocus')">查看全部设备</button>
+        <button v-if="serial" class="text-[11px] text-blue-400 hover:underline" @click="$emit('clearFocus')">{{ t('tasks.log.viewAll') }}</button>
       </div>
       <div class="flex items-center gap-2 text-[11px]">
         <div class="flex items-center gap-0.5 rounded-md bg-white/5 p-0.5 font-bold">
           <button
             v-for="item in [
-              { key: 'all', label: '全部' },
-              { key: 'warn', label: '警告' },
-              { key: 'error', label: '错误' }
+              { key: 'all', label: t('tasks.log.levelAll') },
+              { key: 'warn', label: t('tasks.log.levelWarn') },
+              { key: 'error', label: t('tasks.log.levelError') }
             ] as const"
             :key="item.key"
             class="rounded px-2 py-0.5"
@@ -119,23 +121,23 @@ function numberOf(serial: string): string {
           <span class="material-symbols-outlined absolute top-1/2 left-1.5 -translate-y-1/2 text-sm text-slate-500">search</span>
           <input
             v-model="query"
-            placeholder="过滤日志"
+            :placeholder="t('tasks.log.filter')"
             class="w-32 rounded-md border border-white/10 bg-white/5 py-1 pr-2 pl-6 text-[11px] outline-none focus:ring-1 focus:ring-primary"
           />
         </div>
         <button
           class="flex items-center gap-1 rounded-md px-2 py-1 font-bold hover:bg-white/5"
           :class="follow ? 'text-blue-400' : 'text-slate-500'"
-          title="新日志出现时自动滚到底部"
+          :title="t('tasks.log.followTitle')"
           @click="follow = !follow"
         >
-          <span class="material-symbols-outlined text-sm">vertical_align_bottom</span>跟随
+          <span class="material-symbols-outlined text-sm">vertical_align_bottom</span>{{ t('tasks.log.follow') }}
         </button>
         <button
           class="flex items-center gap-1 rounded-md px-2 py-1 font-bold text-slate-400 hover:bg-white/5 hover:text-white"
           @click="tasks.exportLog(taskId, serial ?? undefined)"
         >
-          <span class="material-symbols-outlined text-sm">download</span>导出
+          <span class="material-symbols-outlined text-sm">download</span>{{ t('tasks.log.export') }}
         </button>
       </div>
     </div>
@@ -146,7 +148,7 @@ function numberOf(serial: string): string {
         <span class="w-3 shrink-0 font-bold">{{ LEVEL_TAG[row.line.level] }}</span>
         <span class="break-all">{{ row.line.text }}</span>
       </div>
-      <p v-if="!visible.length" class="py-6 text-center text-slate-600">暂无日志</p>
+      <p v-if="!visible.length" class="py-6 text-center text-slate-600">{{ t('tasks.log.empty') }}</p>
     </div>
   </div>
 </template>

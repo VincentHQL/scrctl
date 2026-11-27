@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import { tr } from '../../shared/i18n.ts'
 import { isDue, nextRunAt } from '../../shared/schedule.ts'
 import {
   isTaskRunActive,
@@ -20,6 +21,7 @@ import {
   type TaskTrigger
 } from '../../shared/types.ts'
 import { TaskQueue } from '../queue.ts'
+import { DeviceRuns } from './deviceRuns.ts'
 import type { TaskRunContext, TaskRunner, TaskRunOutcome } from './runner.ts'
 import { emptyTaskState, loadTaskState, saveTaskState } from './store.ts'
 import { parseArgs, validateTaskInput } from './validate.ts'
@@ -39,6 +41,13 @@ export interface TaskManagerDeps {
   scriptExists(project: string, entry: string): Promise<boolean>
   now?(): Date
   maxConcurrent?: number
+  /** shared with the script editor, so a test and a task cannot both take one device */
+  devices?: DeviceRuns
+  /**
+   * true when the device list is not known yet at startup: the scheduler then keeps its triggers
+   * until `markDevicesLoaded()`, instead of treating every device as offline and using them up
+   */
+  waitForDevices?: boolean
 }
 
 type AbortReason = 'stop' | 'timeout' | 'offline'
@@ -110,17 +119,12 @@ function sameSchedule(a: TaskSchedule, b: TaskSchedule): boolean {
 }
 
 function timeoutText(seconds: number): string {
-  return seconds >= 60 && seconds % 60 === 0 ? `${seconds / 60} 分钟` : `${seconds} 秒`
+  return seconds >= 60 && seconds % 60 === 0
+    ? tr('taskMgr.timeoutMinutes', { n: seconds / 60 })
+    : tr('taskMgr.timeoutSeconds', { n: seconds })
 }
 
-const STATE_TEXT: Record<TaskRunState, string> = {
-  pending: '排队中',
-  preparing: '准备中',
-  running: '运行中',
-  succeeded: '成功',
-  failed: '失败',
-  stopped: '已停止'
-}
+const stateText = (state: TaskRunState): string => tr(`tasks.runState.${state}`)
 
 /**
  * Owns the tasks, their schedules and every run. Lives in the main process so that all windows
@@ -139,10 +143,14 @@ export class TaskManager extends EventEmitter {
   private offlineTimer: NodeJS.Timeout | null = null
   private emitTimer: NodeJS.Timeout | null = null
   private started = false
+  private readonly devices: DeviceRuns
+  private devicesLoaded: boolean
 
   constructor(deps: TaskManagerDeps) {
     super()
     this.deps = deps
+    this.devicesLoaded = !deps.waitForDevices
+    this.devices = deps.devices ?? new DeviceRuns()
     this.queue = new TaskQueue(deps.maxConcurrent ?? MAX_CONCURRENT_TASK_RUNS)
     const state = deps.file ? loadTaskState(deps.file) : emptyTaskState()
     this.tasks = state.tasks
@@ -215,6 +223,11 @@ export class TaskManager extends EventEmitter {
       .join('\n')
   }
 
+  /** Tells the windows to fetch a fresh snapshot, e.g. because texts derived from the language changed. */
+  refresh(): void {
+    this.emitChanged()
+  }
+
   private emitChanged(): void {
     if (this.emitTimer) return
     this.emitTimer = setTimeout(() => {
@@ -232,7 +245,7 @@ export class TaskManager extends EventEmitter {
 
   private requireTask(id: string): TaskDef {
     const task = this.tasks.find((t) => t.id === id)
-    if (!task) throw new Error('任务不存在')
+    if (!task) throw new Error(tr('taskMgr.notFound'))
     return task
   }
 
@@ -270,7 +283,7 @@ export class TaskManager extends EventEmitter {
     const copy: TaskDef = {
       ...structuredClone(source),
       id: newId('t'),
-      name: `${source.name} (副本)`,
+      name: tr('taskMgr.copyName', { name: source.name }),
       createdAt: this.now().toISOString(),
       schedule: { ...cleanSchedule(source.schedule), enabled: false }
     }
@@ -282,7 +295,7 @@ export class TaskManager extends EventEmitter {
 
   setScheduleEnabled(id: string, enabled: boolean): void {
     const task = this.requireTask(id)
-    if (task.schedule.kind === 'manual') throw new Error('手动任务没有定时计划')
+    if (task.schedule.kind === 'manual') throw new Error(tr('taskMgr.manualNoSchedule'))
     if (task.schedule.enabled === enabled) return
     task.schedule = { ...task.schedule, enabled }
     if (enabled) delete task.lastScheduled
@@ -362,10 +375,10 @@ export class TaskManager extends EventEmitter {
     const info = this.deps.runner.info
     if (!info.available) throw new Error(info.message)
     if (!(await this.deps.scriptExists(task.project, task.entry))) {
-      throw new Error(`脚本不存在:${task.project}/${task.entry}`)
+      throw new Error(tr('taskMgr.scriptMissing', { path: `${task.project}/${task.entry}` }))
     }
     const serials = [...new Set(options.serials ?? this.targetsOf(task))]
-    if (!serials.length) throw new Error('没有可运行的设备')
+    if (!serials.length) throw new Error(tr('taskMgr.noRunnableDevices'))
 
     const trigger = options.trigger ?? 'manual'
     const batchId = newId('b')
@@ -373,13 +386,20 @@ export class TaskManager extends EventEmitter {
     const created: RunRecord[] = []
     for (const serial of serials) {
       if (this.isActive(taskId, serial)) {
-        result.skipped.push({ serial, reason: '已在运行该任务' })
+        result.skipped.push({ serial, reason: tr('taskMgr.alreadyRunning') })
+        continue
+      }
+      if (!this.devices.claim(serial)) {
+        result.skipped.push({ serial, reason: tr('taskMgr.deviceBusy') })
         continue
       }
       created.push(this.createRun(task, serial, trigger, batchId))
       result.started.push(serial)
     }
-    if (!created.length) throw new Error('所选设备上该任务已在运行')
+    if (!created.length) {
+      const reason = result.skipped[0]?.reason
+      throw new Error(result.skipped.every((item) => item.reason === reason) && reason ? reason : tr('taskMgr.allAlreadyRunning'))
+    }
 
     const batch: Batch = {
       id: batchId,
@@ -432,7 +452,7 @@ export class TaskManager extends EventEmitter {
   /** Starts the task again on the devices where its latest run failed. */
   async retryFailed(taskId: string): Promise<TaskStartResult> {
     const serials = [...this.runs.values()].filter((r) => r.taskId === taskId && r.state === 'failed').map((r) => r.serial)
-    if (!serials.length) throw new Error('没有失败的设备')
+    if (!serials.length) throw new Error(tr('taskMgr.noFailedDevices'))
     return this.run(taskId, { serials, trigger: 'retry' })
   }
 
@@ -466,7 +486,7 @@ export class TaskManager extends EventEmitter {
       run.attempt = attempt
       run.progress = 0
       if (attempt > 1) {
-        this.log(run, 'sys', `第 ${attempt - 1} 次重试`)
+        this.log(run, 'sys', tr('taskMgr.retryN', { n: attempt - 1 }))
         this.setState(run, 'preparing')
       }
       const ctx: TaskRunContext = {
@@ -492,7 +512,7 @@ export class TaskManager extends EventEmitter {
       if (!isTaskRunActive(run.state)) return
       if (outcome.ok) return this.finish(run, 'succeeded', outcome.result)
       if (attempt === attempts) return this.finish(run, 'failed', outcome.result)
-      this.log(run, 'w', `运行失败:${outcome.result}`)
+      this.log(run, 'w', tr('taskMgr.runFailed', { result: outcome.result }))
     }
   }
 
@@ -501,11 +521,11 @@ export class TaskManager extends EventEmitter {
     if (!isTaskRunActive(run.state)) return
     const wasPending = run.state === 'pending'
     if (!run.controller.signal.aborted) run.controller.abort(reason)
-    if (reason === 'stop') this.finish(run, 'stopped', wasPending ? '已取消排队' : '手动停止')
+    if (reason === 'stop') this.finish(run, 'stopped', wasPending ? tr('taskMgr.cancelledQueue') : tr('taskMgr.stoppedManually'))
     else if (reason === 'timeout') {
       const seconds = task?.timeoutSeconds ?? this.tasks.find((t) => t.id === run.taskId)?.timeoutSeconds ?? 0
-      this.finish(run, 'failed', `超时 ${timeoutText(seconds)}`)
-    } else this.finish(run, 'failed', '设备离线')
+      this.finish(run, 'failed', tr('taskMgr.timeout', { time: timeoutText(seconds) }))
+    } else this.finish(run, 'failed', tr('taskMgr.deviceOffline'))
   }
 
   private setState(run: RunRecord, state: TaskRunState): void {
@@ -524,13 +544,14 @@ export class TaskManager extends EventEmitter {
 
   private finish(run: RunRecord, state: 'succeeded' | 'failed' | 'stopped', result: string): void {
     if (!isTaskRunActive(run.state)) return
+    this.devices.release(run.serial)
     if (run.timer) clearTimeout(run.timer)
     run.timer = null
     run.state = state
     run.result = result
     run.finishedAt = this.now().toISOString()
     if (state === 'succeeded') run.progress = 100
-    this.log(run, 'sys', `${STATE_TEXT[state]}${result ? `:${result}` : ''}`)
+    this.log(run, 'sys', result ? tr('taskMgr.stateLine', { state: stateText(state), result }) : stateText(state))
 
     const batch = this.batches.get(run.batchId)
     if (batch) {
@@ -566,8 +587,20 @@ export class TaskManager extends EventEmitter {
 
   /* ---------- scheduler ---------- */
 
+  /**
+   * The device list is known now (or will never come, e.g. adb is down): due schedules can be
+   * judged against it. Checks at once so tasks that were due while the app was closed start now.
+   */
+  markDevicesLoaded(): void {
+    if (this.devicesLoaded) return
+    this.devicesLoaded = true
+    void this.checkSchedules()
+  }
+
   /** Starts the tasks whose schedule is due. Runs every 30 seconds; exposed for tests. */
   async checkSchedules(now: Date = this.now()): Promise<void> {
+    // until the device list is known, no trigger is used up: a run would find no device and be skipped
+    if (!this.devicesLoaded) return
     const due: TaskDef[] = []
     for (const task of this.tasks) {
       if (!isDue(task.schedule, parseDate(task.lastScheduled), now)) continue
@@ -586,7 +619,7 @@ export class TaskManager extends EventEmitter {
       const online = await this.deps.listOnline()
       let serials = this.targetsOf(task)
       if (online) serials = serials.filter((s) => online.includes(s))
-      if (!serials.length) return this.recordSkip(task, now, '没有在线的目标设备,本次已跳过')
+      if (!serials.length) return this.recordSkip(task, now, tr('taskMgr.noOnlineTargets'))
       await this.run(task.id, { serials, trigger: 'schedule' })
     } catch (error) {
       this.recordSkip(task, now, messageOf(error))

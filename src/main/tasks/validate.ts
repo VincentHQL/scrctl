@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n.ts'
 import { validateSchedule } from '../../shared/schedule.ts'
 import type { TaskInput, TaskSchedule, TaskTarget } from '../../shared/types'
 
@@ -25,32 +26,32 @@ export function isSafeEntry(entry: string): boolean {
 /** null when the input is acceptable, otherwise the message shown to the user. */
 export function validateTaskInput(input: TaskInput): string | null {
   const name = typeof input.name === 'string' ? input.name.trim() : ''
-  if (!name) return '请填写任务名称'
-  if (name.length > 60) return '任务名称不能超过 60 个字符'
-  if (typeof input.project !== 'string' || !PROJECT_PATTERN.test(input.project)) return '请选择脚本工程'
-  if (typeof input.entry !== 'string' || !isSafeEntry(input.entry)) return '入口文件必须是工程内的 .js 文件'
-  if (typeof input.args !== 'string' || input.args.length > MAX_ARGS_BYTES) return '运行参数过长'
-  if (!parseArgs(input.args)) return '运行参数必须是 JSON 对象'
+  if (!name) return tr('taskCheck.nameRequired')
+  if (name.length > 60) return tr('taskCheck.nameTooLong', { max: 60 })
+  if (typeof input.project !== 'string' || !PROJECT_PATTERN.test(input.project)) return tr('taskCheck.pickProject')
+  if (typeof input.entry !== 'string' || !isSafeEntry(input.entry)) return tr('taskCheck.badEntry')
+  if (typeof input.args !== 'string' || input.args.length > MAX_ARGS_BYTES) return tr('taskCheck.argsTooLong')
+  if (!parseArgs(input.args)) return tr('taskCheck.argsNotObject')
 
   const target = input.target as TaskTarget | undefined
   if (target?.kind === 'group') {
-    if (typeof target.groupId !== 'string' || !target.groupId) return '请选择设备分组'
+    if (typeof target.groupId !== 'string' || !target.groupId) return tr('taskCheck.pickGroup')
   } else if (target?.kind === 'devices') {
-    if (!Array.isArray(target.serials) || target.serials.some((s) => typeof s !== 'string' || !s)) return '设备列表无效'
-    if (!target.serials.length) return '请至少选择一台设备'
-    if (target.serials.length > MAX_TARGET_DEVICES) return `一个任务最多 ${MAX_TARGET_DEVICES} 台设备`
+    if (!Array.isArray(target.serials) || target.serials.some((s) => typeof s !== 'string' || !s)) return tr('taskCheck.badDeviceList')
+    if (!target.serials.length) return tr('taskCheck.noDevice')
+    if (target.serials.length > MAX_TARGET_DEVICES) return tr('taskCheck.tooManyDevices', { max: MAX_TARGET_DEVICES })
   } else {
-    return '请选择目标设备'
+    return tr('taskCheck.pickTarget')
   }
 
   const schedule = input.schedule as TaskSchedule | undefined
-  if (!schedule || typeof schedule !== 'object') return '请选择调度方式'
+  if (!schedule || typeof schedule !== 'object') return tr('taskCheck.pickSchedule')
   const scheduleError = validateSchedule(schedule)
   if (scheduleError) return scheduleError
 
   if (!Number.isInteger(input.timeoutSeconds) || input.timeoutSeconds < 0 || input.timeoutSeconds > 24 * 3600) {
-    return '超时时间无效'
+    return tr('taskCheck.badTimeout')
   }
-  if (!Number.isInteger(input.retries) || input.retries < 0 || input.retries > 3) return '重试次数需要在 0 到 3 之间'
+  if (!Number.isInteger(input.retries) || input.retries < 0 || input.retries > 3) return tr('taskCheck.badRetries')
   return null
 }

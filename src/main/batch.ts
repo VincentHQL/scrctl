@@ -27,8 +27,23 @@ async function reconnectWifi(address: string): Promise<AdbResult> {
   return ok ? result : { ...result, code: 1, stderr: message || `failed to connect to ${address}` }
 }
 
+/**
+ * Drops the adb transport of a device. Only wireless devices have something to disconnect; a USB
+ * device that went offline is simply no longer attached. A device adb no longer knows about
+ * ("no such device") counts as disconnected too.
+ */
+async function disconnect(serial: string): Promise<AdbResult> {
+  if (!serial.includes(':') && !serial.includes('_adb-tls')) return { code: 0, stdout: '', stderr: '' }
+  const result = await runAdb(['disconnect', serial], 15_000)
+  const message = (result.stdout || result.stderr).trim()
+  if (result.code === 0 || /no such device|not connected/i.test(message)) return { ...result, code: 0 }
+  return result
+}
+
 function execute(serial: string, req: BatchRequest): Promise<AdbResult> {
   switch (req.action) {
+    case 'disconnect':
+      return disconnect(serial)
     case 'reboot':
       return runAdb(['-s', serial, 'reboot'], 30_000)
     case 'shutdown':

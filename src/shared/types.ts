@@ -60,7 +60,7 @@ export type ControlEvent =
   | { type: 'text'; text: string }
   | { type: 'swipe'; x1: number; y1: number; x2: number; y2: number; durationMs?: number }
 
-export type BatchAction = 'reboot' | 'shutdown' | 'install' | 'uninstall' | 'clean' | 'upload' | 'reconnect'
+export type BatchAction = 'reboot' | 'shutdown' | 'install' | 'uninstall' | 'clean' | 'upload' | 'reconnect' | 'disconnect'
 
 export interface BatchRequest {
   serials: string[]
@@ -94,11 +94,15 @@ export interface SystemStats {
   netUp: number
 }
 
-export type AppPage = 'tasks' | 'scripts' | 'assistant'
+export type AppPage = 'tasks' | 'scripts'
 
 /** A script project directory under the scripts library root. */
 export interface ScriptProject {
   name: string
+  /** `description` of the project's `project.json` */
+  description?: string
+  /** `entry` of the project's `project.json`, relative to the project */
+  entry?: string
 }
 
 /** Outcome of importing a folder or files into the script library. */
@@ -122,7 +126,10 @@ export interface ScriptNode {
 
 export interface AdbStatus {
   running: boolean
+  host: string
   port: number
+  /** the adb server is on another machine */
+  remote: boolean
 }
 
 export interface ProbeResult {

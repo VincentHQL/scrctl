@@ -1,3 +1,4 @@
+import { t } from '@/i18n'
 import type { DeviceView, Group } from '@/types'
 
 /** Demo data used when the app is started with SCRCTL_MOCK=1 (UI work without devices). */
@@ -30,13 +31,16 @@ export function mockDevices(count = 26): DeviceView[] {
   })
 }
 
-export const mockGroups: Group[] = [
-  { id: 'g-douyin', name: '抖音养号组', parentId: null },
-  { id: 'g-dm', name: '私信营销组', parentId: null },
-  { id: 'g-new', name: '新机测试组', parentId: null },
-  { id: 'g-ios', name: 'iOS 测试组', parentId: 'g-new' },
-  { id: 'g-android', name: 'Android 测试组', parentId: 'g-new' }
-]
+/** The demo groups, named in the language that is active when they are created. */
+export function mockGroups(): Group[] {
+  return [
+    { id: 'g-douyin', name: t('mock.groupWarmup'), parentId: null },
+    { id: 'g-dm', name: t('mock.groupDm'), parentId: null },
+    { id: 'g-new', name: t('mock.groupNew'), parentId: null },
+    { id: 'g-ios', name: t('mock.groupIos'), parentId: 'g-new' },
+    { id: 'g-android', name: t('mock.groupAndroid'), parentId: 'g-new' }
+  ]
+}
 
 export function mockAssignments(devices: DeviceView[]): Record<string, string> {
   const groups = ['g-douyin', 'g-dm', 'g-ios', 'g-android']

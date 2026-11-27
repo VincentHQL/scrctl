@@ -1,11 +1,14 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { ScriptImportResult, ScriptNode, ScriptProject } from '@shared/types'
+import { t, tn } from '@/i18n'
 import { useUiStore } from '@/stores/ui'
 
 export type LogLevel = 'INFO' | 'SUCCESS' | 'WARNING'
 export type StudioActivity = 'explorer' | 'search' | 'docs'
 export type ConsoleTab = 'problems' | 'output' | 'debug' | 'terminal'
+/** What the script library window shows: a prompt to pick the workspace, the project list, or the editor of one project. */
+export type StudioStage = 'loading' | 'noWorkspace' | 'projects' | 'editing'
 
 export interface LogEntry {
   id: number
@@ -54,7 +57,7 @@ export function languageOf(path: string): string {
   if (path.endsWith('.js')) return 'JavaScript'
   if (path.endsWith('.json')) return 'JSON'
   if (path.endsWith('.yaml') || path.endsWith('.yml')) return 'YAML'
-  return '纯文本'
+  return t('studio.plainText')
 }
 
 function walk(nodes: ScriptNode[], project: string, into: ScriptFileRef[]): void {
@@ -67,6 +70,10 @@ function walk(nodes: ScriptNode[], project: string, into: ScriptFileRef[]): void
 export const useScriptsStore = defineStore('scripts', () => {
   const projects = ref<ScriptProject[]>([])
   const trees = ref<Record<string, ScriptNode[]>>({})
+  const workspace = ref<string | null>(null)
+  const stage = ref<StudioStage>('loading')
+  /** why the project list could not be read (for example the workspace folder is gone), empty when it could */
+  const loadError = ref('')
   const tabs = ref<ScriptTab[]>([])
   const activeId = ref<string | null>(null)
   const activeProject = ref<string | null>(null)
@@ -84,7 +91,10 @@ export const useScriptsStore = defineStore('scripts', () => {
   const activity = ref<StudioActivity>('explorer')
   const deviceSerial = ref<string | null>(null)
   const searchQuery = ref('')
+  /** a test run from the editor is on a device right now */
+  const testing = ref(false)
   let logSeq = 0
+  let stopTestLog: (() => void) | null = null
 
   const activeTab = computed(() => tabs.value.find((tab) => tab.id === activeId.value) ?? null)
   const errorCount = computed(() => problems.value.filter((item) => item.severity === 'error').length)
@@ -124,14 +134,123 @@ export const useScriptsStore = defineStore('scripts', () => {
     trees.value = { ...trees.value, [project]: await window.scrctl.scripts.tree(project) }
   }
 
+  /** Scans the workspace for projects; the file tree of a project is only read when it is opened. */
   async function load(): Promise<void> {
     projects.value = await window.scrctl.scripts.list()
-    if (!activeProject.value || !projects.value.some((project) => project.name === activeProject.value)) {
-      activeProject.value = projects.value[0]?.name ?? null
+  }
+
+  /** Drops everything that belongs to the project being edited. */
+  function resetEditor(): void {
+    tabs.value = []
+    activeId.value = null
+    activeProject.value = null
+    trees.value = {}
+    problems.value = []
+    cursor.value = { line: 1, col: 1 }
+  }
+
+  /** Shows the project list (rescanning the workspace), or the workspace prompt when none is set. */
+  async function showProjects(): Promise<void> {
+    loadError.value = ''
+    if (!workspace.value) {
+      projects.value = []
+      stage.value = 'noWorkspace'
+      return
     }
-    const next: Record<string, ScriptNode[]> = {}
-    for (const project of projects.value) next[project.name] = await window.scrctl.scripts.tree(project.name)
-    trees.value = next
+    stage.value = 'projects'
+    try {
+      await load()
+    } catch (error) {
+      projects.value = []
+      loadError.value = scriptError(error)
+    }
+  }
+
+  /** Opens a project for editing: reads its file tree and opens its entry file. */
+  async function openProject(name: string): Promise<void> {
+    const tree = await window.scrctl.scripts.tree(name)
+    resetEditor()
+    activeProject.value = name
+    trees.value = { [name]: tree }
+    stage.value = 'editing'
+    const refs: ScriptFileRef[] = []
+    walk(tree, name, refs)
+    const entry = projects.value.find((project) => project.name === name)?.entry
+    const target =
+      (entry ? refs.find((file) => file.path === entry) : undefined) ??
+      refs.find((file) => file.path === 'project.json') ??
+      refs[0]
+    if (!target) return
+    try {
+      await openFile(name, target.path)
+    } catch {
+      // the entry file is a convenience, the project is open either way
+    }
+  }
+
+  /** Back to the project list; asks first when files are unsaved. Resolves to false when the user stayed. */
+  async function closeProject(): Promise<boolean> {
+    const pending = tabs.value.filter(dirty)
+    if (pending.length) {
+      const leave = await useUiStore().confirm(
+        t('studio.leaveTitle'),
+        tn('studio.leaveMessage', pending.length, { project: activeProject.value ?? '' })
+      )
+      if (!leave) return false
+    }
+    resetEditor()
+    await showProjects()
+    return true
+  }
+
+  /** The workspace changed (here or in the settings): files of the old workspace must not be written into the new one. */
+  async function onWorkspaceChanged(path: string | null): Promise<void> {
+    if (path === workspace.value) return
+    const wasEditing = stage.value === 'editing'
+    workspace.value = path
+    resetEditor()
+    await showProjects()
+    if (wasEditing) useUiStore().notify(t('studio.workspace.changed'), 'info')
+  }
+
+  let stopWorkspaceWatch: (() => void) | null = null
+
+  /** Reads the workspace, subscribes to its changes and shows the project list. */
+  function watchTestLogs(): void {
+    if (stopTestLog) return
+    stopTestLog = window.scrctl.scripts.onTestLog((event) => {
+      log('debug', event.level === 'e' || event.level === 'w' ? 'WARNING' : 'INFO', event.text)
+    })
+  }
+
+  async function init(): Promise<void> {
+    stopWorkspaceWatch?.()
+    watchTestLogs()
+    stopWorkspaceWatch = window.scrctl.scripts.onWorkspaceChange((path) => void onWorkspaceChanged(path))
+    try {
+      workspace.value = await window.scrctl.scripts.workspace()
+    } catch {
+      workspace.value = null
+    }
+    await showProjects()
+  }
+
+  function dispose(): void {
+    stopWorkspaceWatch?.()
+    stopWorkspaceWatch = null
+    stopTestLog?.()
+    stopTestLog = null
+    if (testing.value) void window.scrctl.scripts.stopTest()
+  }
+
+  /** Asks for a folder and makes it the workspace; resolves to false when the dialog was cancelled. */
+  async function chooseWorkspace(): Promise<boolean> {
+    const picked = await window.scrctl.scripts.pickWorkspace()
+    if (!picked) return false
+    await window.scrctl.scripts.setWorkspace(picked)
+    // the change event also reaches this window, but do not depend on it
+    await onWorkspaceChanged(await window.scrctl.scripts.workspace())
+    return true
   }
 
   async function openFile(project: string, path: string): Promise<void> {
@@ -179,7 +298,7 @@ export const useScriptsStore = defineStore('scripts', () => {
     if (!tab || !dirty(tab)) return
     await window.scrctl.scripts.write(tab.project, tab.path, tab.content)
     tab.saved = tab.content
-    log('output', 'SUCCESS', `已保存 ${tab.project}/${tab.path}`)
+    log('output', 'SUCCESS', t('studio.log.saved', { path: `${tab.project}/${tab.path}` }))
   }
 
   async function saveAll(): Promise<void> {
@@ -192,7 +311,7 @@ export const useScriptsStore = defineStore('scripts', () => {
     const tab = tabs.value.find((item) => item.id === id)
     if (!tab) return
     if (dirty(tab)) {
-      const keep = await useUiStore().confirm('关闭未保存的文件', `${tab.name} 有未保存的修改,关闭后会丢失。`)
+      const keep = await useUiStore().confirm(t('studio.closeUnsavedTitle'), t('studio.closeUnsavedMessage', { name: tab.name }))
       if (!keep) return
     }
     const index = tabs.value.findIndex((item) => item.id === id)
@@ -207,7 +326,7 @@ export const useScriptsStore = defineStore('scripts', () => {
     await window.scrctl.scripts.createProject(name)
     await load()
     activeProject.value = name
-    log('output', 'SUCCESS', `已新建工程 ${name}`)
+    log('output', 'SUCCESS', t('studio.log.projectCreated', { name }))
   }
 
   async function createFile(project: string, file: string): Promise<void> {
@@ -215,14 +334,14 @@ export const useScriptsStore = defineStore('scripts', () => {
     await window.scrctl.scripts.createFile(project, path)
     await refreshTree(project)
     await openFile(project, path)
-    log('output', 'SUCCESS', `已新建 ${project}/${path}`)
+    log('output', 'SUCCESS', t('studio.log.created', { path: `${project}/${path}` }))
   }
 
   async function createFolder(project: string, folder: string): Promise<void> {
     const path = folder.trim().replaceAll('\\', '/')
     await window.scrctl.scripts.createFolder(project, path)
     await refreshTree(project)
-    log('output', 'SUCCESS', `已新建文件夹 ${project}/${path}`)
+    log('output', 'SUCCESS', t('studio.log.folderCreated', { path: `${project}/${path}` }))
   }
 
   function retargetTabs(project: string, from: string, to: string): void {
@@ -255,7 +374,7 @@ export const useScriptsStore = defineStore('scripts', () => {
     await window.scrctl.scripts.rename(project, prev, next)
     retargetTabs(project, prev, next)
     await refreshTree(project)
-    log('output', 'SUCCESS', `已重命名 ${prev} → ${next}`)
+    log('output', 'SUCCESS', t('studio.log.renamed', { from: prev, to: next }))
   }
 
   /** Drag and drop within the tree: what is being dragged, and the folder it is hovering ('' = project root). */
@@ -292,21 +411,24 @@ export const useScriptsStore = defineStore('scripts', () => {
     await window.scrctl.scripts.remove(project, path)
     dropTabs(project, path)
     await refreshTree(project)
-    log('output', 'SUCCESS', `已删除 ${project}/${path}`)
+    log('output', 'SUCCESS', t('studio.log.deleted', { path: `${project}/${path}` }))
   }
 
   async function deleteProject(name: string): Promise<void> {
     await window.scrctl.scripts.deleteProject(name)
     dropTabs(name)
     await load()
-    log('output', 'SUCCESS', `已删除工程 ${name}`)
+    log('output', 'SUCCESS', t('studio.log.projectDeleted', { name }))
   }
 
   /** Copies and exports read from disk, so unsaved edits are saved first, after asking. */
-  async function saveProjectFirst(project: string, action: string): Promise<boolean> {
+  async function saveProjectFirst(project: string, action: 'copy' | 'export'): Promise<boolean> {
     const pending = tabs.value.filter((tab) => tab.project === project && dirty(tab))
     if (!pending.length) return true
-    const ok = await useUiStore().confirm('保存修改', `${project} 有 ${pending.length} 个文件未保存,先保存再${action}?`)
+    const ok = await useUiStore().confirm(
+      t('studio.saveFirstTitle'),
+      tn('studio.saveFirstMessage', pending.length, { project, action: t(`studio.saveFirstAction.${action}`) })
+    )
     if (!ok) return false
     for (const tab of pending) await save(tab)
     return true
@@ -325,16 +447,16 @@ export const useScriptsStore = defineStore('scripts', () => {
     if (current) activeId.value = tabKey(current.project, current.path)
     if (activeProject.value === from) activeProject.value = next
     await load()
-    log('output', 'SUCCESS', `已重命名工程 ${from} → ${next}`)
+    log('output', 'SUCCESS', t('studio.log.projectRenamed', { from, to: next }))
   }
 
   /** Resolves to the new name, or null when the user backed out. */
   async function duplicateProject(name: string): Promise<string | null> {
-    if (!(await saveProjectFirst(name, '复制'))) return null
+    if (!(await saveProjectFirst(name, 'copy'))) return null
     const copy = await window.scrctl.scripts.duplicateProject(name)
     await load()
     activeProject.value = copy
-    log('output', 'SUCCESS', `已复制工程 ${name} → ${copy}`)
+    log('output', 'SUCCESS', t('studio.log.projectCopied', { from: name, to: copy }))
     return copy
   }
 
@@ -344,7 +466,7 @@ export const useScriptsStore = defineStore('scripts', () => {
     if (!result) return null
     await load()
     activeProject.value = result.name
-    log('output', 'SUCCESS', `已导入工程 ${result.name}(${result.imported} 个文件,跳过 ${result.skipped} 项)`)
+    log('output', 'SUCCESS', tn('studio.log.projectImported', result.imported, { name: result.name, skipped: result.skipped }))
     return result
   }
 
@@ -352,26 +474,55 @@ export const useScriptsStore = defineStore('scripts', () => {
     const result = await window.scrctl.scripts.importFiles(project)
     if (!result) return null
     await refreshTree(project)
-    log('output', 'SUCCESS', `已向 ${project} 导入 ${result.imported} 个文件,跳过 ${result.skipped} 项`)
+    log('output', 'SUCCESS', tn('studio.log.filesImported', result.imported, { project, skipped: result.skipped }))
     return result
   }
 
   async function exportProject(name: string): Promise<string | null> {
-    if (!(await saveProjectFirst(name, '导出'))) return null
+    if (!(await saveProjectFirst(name, 'export'))) return null
     const path = await window.scrctl.scripts.exportProject(name)
-    if (path) log('output', 'SUCCESS', `已导出工程 ${name} → ${path}`)
+    if (path) log('output', 'SUCCESS', t('studio.log.projectExported', { name, path }))
     return path
   }
 
-  function runTest(deviceLabel: string): void {
+  /** The script to send: the open .js file, or the project's entry when the open file is not a script. */
+  function testEntry(): { project: string; entry: string } | null {
+    const project = activeProject.value
+    if (!project) return null
+    const tab = activeTab.value
+    if (tab && tab.project === project && tab.path.endsWith('.js')) return { project, entry: tab.path }
+    const entry = projects.value.find((item) => item.name === project)?.entry
+    return entry && entry.endsWith('.js') ? { project, entry } : null
+  }
+
+  /** Saves the project, then runs its script on `serial`. Engine output lands in the debug console. */
+  async function runTest(serial: string, deviceLabel: string): Promise<void> {
     showBottom.value = true
     bottomMaximized.value = false
     consoleTab.value = 'debug'
-    const file = activeTab.value ? `${activeTab.value.project}/${activeTab.value.path}` : '未打开文件'
-    log('debug', 'INFO', `正在下发测试任务到 ${deviceLabel},脚本 ${file}`)
-    window.setTimeout(() => {
-      log('debug', 'WARNING', '脚本引擎尚未接入,这次没有实际执行。')
-    }, 400)
+    const target = testEntry()
+    if (!target) {
+      log('debug', 'WARNING', t('studio.log.noEntry'))
+      return
+    }
+    watchTestLogs()
+    for (const tab of tabs.value) {
+      if (tab.project === target.project && dirty(tab)) await save(tab)
+    }
+    log('debug', 'INFO', t('studio.log.testDispatch', { device: deviceLabel, file: `${target.project}/${target.entry}` }))
+    testing.value = true
+    try {
+      const outcome = await window.scrctl.scripts.runTest({ ...target, serial })
+      log('debug', outcome.ok ? 'SUCCESS' : 'WARNING', t(outcome.ok ? 'studio.log.testDone' : 'studio.log.testFailed', { result: outcome.result }))
+    } catch (error) {
+      log('debug', 'WARNING', scriptError(error))
+    } finally {
+      testing.value = false
+    }
+  }
+
+  function stopTest(): void {
+    void window.scrctl.scripts.stopTest()
   }
 
   function showProblems(): void {
@@ -382,6 +533,9 @@ export const useScriptsStore = defineStore('scripts', () => {
   return {
     projects,
     trees,
+    workspace,
+    stage,
+    loadError,
     tabs,
     activeId,
     activeProject,
@@ -398,6 +552,7 @@ export const useScriptsStore = defineStore('scripts', () => {
     consoleTab,
     activity,
     deviceSerial,
+    testing,
     searchQuery,
     files,
     errorCount,
@@ -407,6 +562,12 @@ export const useScriptsStore = defineStore('scripts', () => {
     log,
     clearLogs,
     load,
+    showProjects,
+    openProject,
+    closeProject,
+    init,
+    dispose,
+    chooseWorkspace,
     openFile,
     activate,
     updateContent,
@@ -434,6 +595,7 @@ export const useScriptsStore = defineStore('scripts', () => {
     importFiles,
     exportProject,
     runTest,
+    stopTest,
     showProblems
   }
 })

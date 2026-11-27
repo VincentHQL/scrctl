@@ -1,26 +1,67 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
+import { changeMainLocale, initMainLocale, onMainLocaleChange } from './i18n'
 import { createScriptLibrary, ScriptLibrary } from './scripts'
+import { readWorkspace, validateWorkspace, writeWorkspace } from './workspace'
+import { tr } from '../shared/i18n.ts'
 import { IPC } from '../shared/ipc'
+import type { StreamOptions } from '../shared/stream'
 import type {
   AppPage,
   BatchRequest,
   ControlEvent,
-  StreamProfile
+  StreamProfile,
+  TaskLogLevel
 } from '../shared/types'
+import {
+  adbInfo,
+  getAdbConfig,
+  initAdbConfig,
+  onAdbConfigChange,
+  openDeviceStream,
+  restartAdbServer,
+  runAdb,
+  setAdbConfig,
+  spawnAdb,
+  testAdbServer
+} from './adb'
+import { parseAdbConfig } from '../shared/adb'
 import { runBatch } from './batch'
 import { DeviceManager } from './devices'
+import { listDeviceEncoders } from './scrcpy/encoders'
+import { jsrunnerFile } from './scrcpy/binary'
 import { StreamManager } from './scrcpy/manager'
 import { startStatsSampler } from './system'
 import { demoTasks } from './tasks/demo'
 import { registerTaskIpc } from './tasks/ipc'
+import { runScriptTest, stopScriptTest } from './scriptTest'
+import { DeviceRuns } from './tasks/deviceRuns'
+import { JsRunner } from './tasks/jsRunner'
 import { TaskManager } from './tasks/manager'
-import { MockRunner, UnavailableRunner } from './tasks/runner'
+import { TerminalManager } from './terminal'
+import { MockRunner, type TaskRunner } from './tasks/runner'
 
 const devices = new DeviceManager()
+/** how long quitting waits for stopped runs to clean up on their devices */
+const STOP_GRACE_MS = 8000
+/** how long scheduled tasks wait for the first device list before they go on without it */
+const DEVICE_LIST_WAIT_MS = 15_000
 const streams = new StreamManager()
+const terminals = new TerminalManager({
+  openStream: (serial, service) => openDeviceStream(serial, service),
+  devices: () => devices.list()
+})
+/** windows whose terminal session is closed when they are destroyed */
+const terminalOwners = new Set<number>()
 let scripts!: ScriptLibrary
+/** where the chosen script library workspace is remembered */
+let workspaceFile = ''
+/** folders the user has picked in a dialog; only those can become the workspace, the page cannot name a path itself */
+const pickedWorkspaces = new Set<string>()
 let tasks!: TaskManager
+let runner!: TaskRunner
+/** one engine per device, shared by scheduled tasks and the script editor */
+const engineRuns = new DeviceRuns()
 let mainWindow: BrowserWindow | null = null
 const popouts = new Map<string, BrowserWindow>()
 const pages = new Map<AppPage, BrowserWindow>()
@@ -75,8 +116,10 @@ function createMainWindow(): void {
     runBenchmark(bench)
     return
   }
+  // minWidth = sidebar (256) + toolbar padding (48) + the toolbar's unwrapped controls (~1064) plus some
+  // slack for dynamic labels (running-task count); re-measure when adding toolbar buttons
   mainWindow = createWindow(
-    { width: 1440, height: 900, minWidth: 1100, minHeight: 640, title: 'scrctl' },
+    { width: 1440, height: 900, minWidth: 1400, minHeight: 640, useContentSize: true, title: 'scrctl' },
     '/'
   )
   mainWindow.on('closed', () => {
@@ -98,16 +141,11 @@ function openPopout(serial: string): void {
   win.on('closed', () => popouts.delete(serial))
 }
 
-const PAGE_TITLES: Record<AppPage, string> = {
-  tasks: '任务调度',
-  scripts: '脚本库',
-  assistant: 'AI 助手'
-}
+const pageTitle = (page: AppPage): string => tr(`page.${page}`)
 
 const PAGE_SIZE: Record<AppPage, Electron.BrowserWindowConstructorOptions> = {
   tasks: { width: 1180, height: 740, minWidth: 960, minHeight: 560 },
-  scripts: { width: 1280, height: 800, minWidth: 960, minHeight: 600 },
-  assistant: { width: 420, height: 720, minWidth: 360, minHeight: 480 }
+  scripts: { width: 1280, height: 800, minWidth: 960, minHeight: 600 }
 }
 
 function openPage(page: AppPage): void {
@@ -117,7 +155,7 @@ function openPage(page: AppPage): void {
     return
   }
   const win = createWindow(
-    { ...PAGE_SIZE[page], title: PAGE_TITLES[page] },
+    { ...PAGE_SIZE[page], title: pageTitle(page) },
     `/page/${page}`
   )
   pages.set(page, win)
@@ -145,14 +183,24 @@ function registerIpc(): void {
   ipcMain.handle(IPC.devicesProbe, (_e, host: string, port: number) => devices.probe(String(host), Number(port)))
   ipcMain.handle(IPC.devicesDiscover, () => devices.discover())
   ipcMain.handle(IPC.devicesAdbStatus, () => devices.adbStatus())
+  ipcMain.handle(IPC.devicesListEncoders, async (_e, serials?: string[], force?: boolean) => {
+    const wanted = Array.isArray(serials) ? new Set(serials.map(String)) : null
+    const online = (await devices.list()).filter(
+      (device) => device.state === 'online' && (!wanted || wanted.has(device.serial))
+    )
+    return listDeviceEncoders(
+      online.map((device) => ({ serial: device.serial, model: device.model })),
+      Boolean(force)
+    )
+  })
   ipcMain.handle(IPC.devicesBatch, (e, req: BatchRequest) =>
     runBatch(req, (progress) => {
       if (!e.sender.isDestroyed()) e.sender.send(IPC.devicesBatchProgress, progress)
     })
   )
 
-  ipcMain.handle(IPC.streamStart, (e, serial: string, profile: StreamProfile) => {
-    streams.start(e.sender, String(serial), profile)
+  ipcMain.handle(IPC.streamStart, (e, serial: string, profile: StreamProfile, options?: Partial<StreamOptions>) => {
+    streams.start(e.sender, String(serial), profile, options)
   })
   ipcMain.handle(IPC.streamStop, (e, serial: string, profile: StreamProfile) => {
     streams.stop(e.sender, String(serial), profile)
@@ -169,6 +217,25 @@ function registerIpc(): void {
     streams.setGroupSync(Boolean(enabled), Array.isArray(serials) ? serials.map(String) : [])
   )
 
+  ipcMain.handle(IPC.scriptsWorkspace, () => scripts.getRoot())
+  ipcMain.handle(IPC.scriptsPickWorkspace, async (e) => {
+    const picked = await showOpen(e.sender, {
+      title: tr('dialog.pickWorkspace'),
+      buttonLabel: tr('dialog.useWorkspace'),
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (!picked[0]) return null
+    pickedWorkspaces.add(picked[0])
+    return picked[0]
+  })
+  ipcMain.handle(IPC.scriptsSetWorkspace, async (_e, path: string) => {
+    if (typeof path !== 'string' || !pickedWorkspaces.has(path)) throw new Error(tr('script.notDirectory'))
+    const real = await validateWorkspace(path)
+    if (real === scripts.getRoot()) return
+    writeWorkspace(workspaceFile, real)
+    scripts.setRoot(real)
+    broadcast(IPC.scriptsWorkspaceChanged, real)
+  })
   ipcMain.handle(IPC.scriptsList, () => scripts.listProjects())
   ipcMain.handle(IPC.scriptsTree, (_e, project: string) => scripts.readTree(String(project)))
   ipcMain.handle(IPC.scriptsRead, (_e, project: string, file: string) =>
@@ -197,25 +264,81 @@ function registerIpc(): void {
   ipcMain.handle(IPC.scriptsDuplicateProject, (_e, name: string) => scripts.duplicateProject(String(name)))
   // the main process opens the dialogs itself, so the page never hands over arbitrary disk paths
   ipcMain.handle(IPC.scriptsImportProject, async (e) => {
-    const picked = await showOpen(e.sender, { title: '导入工程文件夹', properties: ['openDirectory'] })
+    const picked = await showOpen(e.sender, { title: tr('dialog.importProject'), properties: ['openDirectory'] })
     return picked[0] ? scripts.importProject(picked[0]) : null
   })
   ipcMain.handle(IPC.scriptsImportFiles, async (e, project: string) => {
     const picked = await showOpen(e.sender, {
-      title: '导入脚本文件',
+      title: tr('dialog.importFiles'),
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: '脚本文件', extensions: ['js', 'json', 'yaml', 'yml', 'txt'] }]
+      filters: [{ name: tr('dialog.scriptFiles'), extensions: ['js', 'json', 'yaml', 'yml', 'txt'] }]
     })
     return picked.length ? scripts.importFiles(String(project), picked) : null
   })
+  ipcMain.handle(IPC.scriptsRunTest, async (e, raw: { project?: unknown; entry?: unknown; serial?: unknown }) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const send = (level: TaskLogLevel, text: string): void => {
+      if (win && !win.isDestroyed()) win.webContents.send(IPC.scriptsTestLog, { level, text })
+    }
+    const onClosed = (): void => stopScriptTest()
+    win?.once('closed', onClosed)
+    try {
+      return await runScriptTest(
+        { project: String(raw?.project ?? ''), entry: String(raw?.entry ?? ''), serial: String(raw?.serial ?? '') },
+        runner,
+        send,
+        engineRuns
+      )
+    } finally {
+      win?.removeListener('closed', onClosed)
+    }
+  })
+  ipcMain.handle(IPC.scriptsStopTest, () => stopScriptTest())
+  ipcMain.handle(IPC.terminalOpen, async (e, serial: unknown, cols: unknown, rows: unknown) => {
+    const sender = e.sender
+    const owner = sender.id
+    if (!terminalOwners.has(owner)) {
+      terminalOwners.add(owner)
+      sender.once('destroyed', () => {
+        terminalOwners.delete(owner)
+        terminals.closeOwner(owner)
+      })
+    }
+    const send = (channel: string, payload: unknown): void => {
+      if (!sender.isDestroyed()) sender.send(channel, payload)
+    }
+    return terminals.open(owner, String(serial ?? ''), Number(cols), Number(rows), {
+      data: (id, data) => send(IPC.terminalData, { id, data }),
+      exit: (id, code) => send(IPC.terminalExit, { id, code })
+    })
+  })
+  ipcMain.on(IPC.terminalWrite, (e, id: unknown, data: unknown) =>
+    terminals.write(e.sender.id, Number(id), String(data))
+  )
+  ipcMain.on(IPC.terminalResize, (e, id: unknown, cols: unknown, rows: unknown) =>
+    terminals.resize(e.sender.id, Number(id), Number(cols), Number(rows))
+  )
+  ipcMain.on(IPC.terminalClose, (e, id: unknown) => terminals.close(e.sender.id, Number(id)))
   ipcMain.handle(IPC.scriptsExportProject, async (e, name: string) => {
     const picked = await showOpen(e.sender, {
-      title: '选择导出位置',
-      buttonLabel: '导出到此处',
+      title: tr('dialog.pickExport'),
+      buttonLabel: tr('dialog.exportHere'),
       properties: ['openDirectory', 'createDirectory']
     })
     return picked[0] ? scripts.exportProject(String(name), picked[0]) : null
   })
+
+  ipcMain.handle(IPC.adbGet, () => ({ config: getAdbConfig(), info: adbInfo() }))
+  ipcMain.handle(IPC.adbSet, (_e, config: unknown) => setAdbConfig(config))
+  ipcMain.handle(IPC.adbTest, async (_e, config: unknown) => {
+    const parsed = parseAdbConfig(config)
+    if ('error' in parsed) return { ok: false, error: parsed.error }
+    return { ok: true, result: await testAdbServer(parsed.config) }
+  })
+  // the device tracking reconnects by itself when the server goes away and comes back
+  ipcMain.handle(IPC.adbRestart, () => restartAdbServer())
+
+  ipcMain.handle(IPC.i18nSetLocale, (_e, locale: unknown) => changeMainLocale(locale))
 
   ipcMain.handle(IPC.windowPopout, (_e, serial: string) => openPopout(String(serial)))
   ipcMain.handle(IPC.windowPage, (_e, page: AppPage) => openPage(page))
@@ -245,13 +368,30 @@ function registerIpc(): void {
 }
 
 app.whenReady().then(() => {
-  scripts = createScriptLibrary(join(app.getPath('userData'), 'scripts'))
+  initMainLocale(join(app.getPath('userData'), 'locale.json'), app.getLocale())
+  // the titles of the open task and script windows follow the language
+  onMainLocaleChange(() => {
+    for (const [page, win] of pages) if (!win.isDestroyed()) win.setTitle(pageTitle(page))
+    tasks.refresh()
+  })
+  initAdbConfig(join(app.getPath('userData'), 'adb.json'))
+  workspaceFile = join(app.getPath('userData'), 'scripts-workspace.json')
+  scripts = createScriptLibrary(readWorkspace(workspaceFile))
   const mock = process.env.SCRCTL_MOCK === '1'
+  // SCRCTL_MOCK only simulates runs. Otherwise JsRunner executes the script on the device.
+  runner = mock
+    ? new MockRunner()
+    : new JsRunner({
+        adb: { run: runAdb, spawn: spawnAdb },
+        jarFile: jsrunnerFile(),
+        scriptsRoot: () => scripts.getRoot()
+      })
   tasks = new TaskManager({
     // the demo never touches the real task file
     file: mock ? null : join(app.getPath('userData'), 'tasks.json'),
-    // until a script engine is wired in, only the demo can actually "run" tasks
-    runner: mock ? new MockRunner() : new UnavailableRunner(),
+    runner,
+    devices: engineRuns,
+    waitForDevices: !mock,
     // demo devices do not exist in adb, so liveness cannot be judged from it
     listOnline: async () => (mock ? null : devices.list().filter((d) => d.state === 'online').map((d) => d.serial)),
     scriptExists: async (project, entry) => mock || (await scripts.readFile(project, entry).then(() => true, () => false))
@@ -265,15 +405,35 @@ app.whenReady().then(() => {
   registerTaskIpc(tasks, broadcast)
   tasks.start()
   devices.on('changed', (list) => broadcast(IPC.devicesChanged, list))
+  // scheduled tasks wait for the first device list; if adb never answers, go on without it after a while
+  devices.once('loaded', () => tasks.markDevicesLoaded())
+  setTimeout(() => tasks.markDevicesLoaded(), DEVICE_LIST_WAIT_MS).unref()
   devices.start()
+  // another adb server (or executable): the streams belong to the old one, the device list has to be rebuilt
+  onAdbConfigChange(() => {
+    streams.stopAll()
+    terminals.closeAll()
+    devices.restart()
+  })
   const stopSampler = startStatsSampler(2000, () => streams.takeTraffic(), (stats) =>
     broadcast(IPC.systemStats, stats)
   )
-  app.on('before-quit', () => {
+  let quitting = false
+  app.on('before-quit', (event) => {
+    if (quitting) return
+    quitting = true
+    event.preventDefault()
     stopSampler()
     devices.stop()
     streams.stopAll()
+    terminals.closeAll()
     tasks.shutdown()
+    // a stopped run kills its engine on the device and removes its folder; let that finish before exiting,
+    // but not forever (a device that is gone cannot answer)
+    const grace = new Promise<void>((resolve) => {
+      setTimeout(resolve, STOP_GRACE_MS).unref()
+    })
+    void Promise.race([runner.settle?.() ?? Promise.resolve(), grace]).finally(() => app.quit())
   })
 
   createMainWindow()

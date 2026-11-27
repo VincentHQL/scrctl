@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useFiltersStore } from '@/stores/filters'
 import { useGroupsStore, type GroupNode } from '@/stores/groups'
 import { useSelectionStore } from '@/stores/selection'
@@ -7,6 +8,7 @@ import { useUiStore } from '@/stores/ui'
 
 const props = defineProps<{ node: GroupNode; depth: number }>()
 
+const { t } = useI18n()
 const filters = useFiltersStore()
 const groups = useGroupsStore()
 const selection = useSelectionStore()
@@ -24,12 +26,15 @@ function select(): void {
 }
 
 async function rename(): Promise<void> {
-  const name = await ui.ask({ title: '重命名分组', initial: props.node.name, confirmLabel: '保存' })
+  const name = await ui.ask({ title: t('group.rename'), initial: props.node.name, confirmLabel: t('common.save') })
   if (name?.trim()) groups.rename(props.node.id, name)
 }
 
 async function addChild(): Promise<void> {
-  const name = await ui.ask({ title: `在「${props.node.name}」下新建子分组`, placeholder: '分组名称' })
+  const name = await ui.ask({
+    title: t('group.newChildTitle', { name: props.node.name }),
+    placeholder: t('sidebar.groupName')
+  })
   if (name?.trim()) {
     groups.add(name, props.node.id)
     expanded.value = true
@@ -42,15 +47,15 @@ function selectAll(): void {
 
 function addSelected(): void {
   if (!selection.count) {
-    ui.notify('请先在右侧选择要加入该分组的设备', 'error')
+    ui.notify(t('group.needSelection'), 'error')
     return
   }
   groups.assign(selection.list, props.node.id)
-  ui.notify(`已将 ${selection.count} 台设备加入「${props.node.name}」`, 'success')
+  ui.notify(t('group.added', { n: selection.count, name: props.node.name }, selection.count), 'success')
 }
 
 async function remove(): Promise<void> {
-  if (await ui.confirm(`删除分组「${props.node.name}」?`, '组内设备会变为未分组,子分组一并删除。')) {
+  if (await ui.confirm(t('group.deleteTitle', { name: props.node.name }), t('group.deleteMessage'))) {
     groups.remove(props.node.id)
   }
 }
@@ -73,7 +78,7 @@ async function remove(): Promise<void> {
           <button
             v-if="hasChildren"
             class="flex items-center"
-            :title="expanded ? '收起' : '展开'"
+            :title="expanded ? t('group.collapse') : t('group.expand')"
             @click.stop="expanded = !expanded"
           >
             <span
@@ -101,19 +106,19 @@ async function remove(): Promise<void> {
       <div
         class="quick-actions absolute inset-y-0 right-1 items-center gap-1 bg-linear-to-l from-[#0d1220] via-[#0d1220] to-transparent pl-6 pr-2"
       >
-        <button class="p-1 hover:text-blue-400" title="重命名" @click.stop="rename">
+        <button class="p-1 hover:text-blue-400" :title="t('group.renameShort')" @click.stop="rename">
           <span class="material-symbols-outlined text-base">edit</span>
         </button>
-        <button class="p-1 hover:text-blue-400" title="新建子分组" @click.stop="addChild">
+        <button class="p-1 hover:text-blue-400" :title="t('group.newChild')" @click.stop="addChild">
           <span class="material-symbols-outlined text-base">create_new_folder</span>
         </button>
-        <button class="p-1 hover:text-blue-400" title="把已选设备加入该分组" @click.stop="addSelected">
+        <button class="p-1 hover:text-blue-400" :title="t('group.addSelected')" @click.stop="addSelected">
           <span class="material-symbols-outlined text-base">playlist_add</span>
         </button>
-        <button class="p-1 hover:text-blue-400" title="选中全组" @click.stop="selectAll">
+        <button class="p-1 hover:text-blue-400" :title="t('group.selectAll')" @click.stop="selectAll">
           <span class="material-symbols-outlined text-base">task_alt</span>
         </button>
-        <button class="p-1 hover:text-red-400" title="删除" @click.stop="remove">
+        <button class="p-1 hover:text-red-400" :title="t('common.delete')" @click.stop="remove">
           <span class="material-symbols-outlined text-base">delete</span>
         </button>
       </div>

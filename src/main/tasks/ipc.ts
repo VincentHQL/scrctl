@@ -1,5 +1,6 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { writeFile } from 'node:fs/promises'
+import { tr } from '../../shared/i18n.ts'
 import { IPC } from '../../shared/ipc'
 import type { TaskGroupInfo, TaskInput } from '../../shared/types'
 import type { TaskManager } from './manager'
@@ -31,7 +32,11 @@ export function registerTaskIpc(manager: TaskManager, broadcast: (channel: strin
   ipcMain.handle(IPC.tasksSyncGroups, (_e, groups: Record<string, TaskGroupInfo>) => manager.syncGroups(groups))
   ipcMain.handle(IPC.tasksExportLog, async (e, id: string, serial?: string) => {
     const win = BrowserWindow.fromWebContents(e.sender)
-    const options = { title: '导出日志', defaultPath: 'task-log.txt', filters: [{ name: '文本', extensions: ['txt'] }] }
+    const options = {
+      title: tr('dialog.exportLog'),
+      defaultPath: 'task-log.txt',
+      filters: [{ name: tr('dialog.textFiles'), extensions: ['txt'] }]
+    }
     const result = await (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options))
     if (result.canceled || !result.filePath) return null
     await writeFile(result.filePath, manager.logText(String(id), serial ? String(serial) : undefined), 'utf8')

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import QRCode from 'qrcode'
 import { DEFAULT_ADB_PORT, isIPv4, isPort, parseTargets, splitAddress } from '@shared/address'
 import type { AdbStatus, ConnectResult, DiscoveredService } from '@shared/types'
@@ -13,6 +14,7 @@ type Probe = { state: 'idle' | 'checking' | 'ok' | 'fail'; text: string }
 type QrState = 'idle' | 'waiting' | 'pairing' | 'connecting' | 'done' | 'failed' | 'expired'
 type BatchRow = { address: string; state: 'pending' | 'running' | 'ok' | 'fail'; message: string }
 
+const { t } = useI18n()
 const ui = useUiStore()
 const groups = useGroupsStore()
 const filters = useFiltersStore()
@@ -27,7 +29,8 @@ const groupId = ref('')
 // direct
 const ip = ref('')
 const port = ref(String(DEFAULT_ADB_PORT))
-const probe = ref<Probe>({ state: 'idle', text: '未探测' })
+// the text of the idle state is looked up when it is shown, so that it follows the language
+const probe = ref<Probe>({ state: 'idle', text: '' })
 const portInput = ref<HTMLInputElement | null>(null)
 const ipInput = ref<HTMLInputElement | null>(null)
 
@@ -56,13 +59,13 @@ const inputClass =
 const cardClass = 'rounded-xl border border-white/10 bg-[#131929] p-6 shadow-lg'
 const labelClass = 'flex items-center justify-between text-xs font-semibold text-slate-300'
 
-const tabs: { id: Tab; icon: string; label: string; hint?: string }[] = [
-  { id: 'direct', icon: 'wifi', label: '无线直连(TCP/IP)' },
-  { id: 'pair', icon: 'settings_remote', label: '无线调试', hint: 'Android 11+' },
-  { id: 'discover', icon: 'radar', label: '局域网发现' },
-  { id: 'qr', icon: 'qr_code_scanner', label: '扫码配对', hint: 'Android 11+' },
-  { id: 'batch', icon: 'playlist_add', label: '批量导入' }
-]
+const tabs = computed<{ id: Tab; icon: string; label: string; hint?: string }[]>(() => [
+  { id: 'direct', icon: 'wifi', label: t('add.tabDirect') },
+  { id: 'pair', icon: 'settings_remote', label: t('add.tabPair'), hint: 'Android 11+' },
+  { id: 'discover', icon: 'radar', label: t('add.tabDiscover') },
+  { id: 'qr', icon: 'qr_code_scanner', label: t('add.tabQr'), hint: 'Android 11+' },
+  { id: 'batch', icon: 'playlist_add', label: t('add.tabBatch') }
+])
 
 const connectServices = computed(() => services.value.filter((s) => s.kind === 'connect'))
 const pairingServices = computed(() => services.value.filter((s) => s.kind === 'pairing'))
@@ -111,13 +114,13 @@ const canSubmit = computed(() => {
 const submitLabel = computed(() => {
   switch (tab.value) {
     case 'pair':
-      return '配对并连接'
+      return t('add.submitPair')
     case 'discover':
-      return `连接选中设备 (${picked.value.size})`
+      return t('add.submitDiscover', { n: picked.value.size })
     case 'batch':
-      return `批量连接 (${batch.value.targets.length})`
+      return t('add.submitBatch', { n: batch.value.targets.length })
     default:
-      return '测试并连接'
+      return t('add.submitDirect')
   }
 })
 
@@ -154,7 +157,7 @@ function reset(): void {
   busy.value = false
   feedback.value = null
   showHelp.value = false
-  probe.value = { state: 'idle', text: '未探测' }
+  probe.value = { state: 'idle', text: '' }
   port.value = String(DEFAULT_ADB_PORT)
   pairCode.value = ''
   picked.value = new Set()
@@ -193,7 +196,7 @@ watch(tab, (next) => {
 })
 
 watch([ip, port], () => {
-  probe.value = { state: 'idle', text: '未探测' }
+  probe.value = { state: 'idle', text: '' }
 })
 
 function onKey(event: KeyboardEvent): void {
@@ -229,35 +232,38 @@ function finish(text: string): void {
 
 async function runProbe(): Promise<void> {
   if (!ipValid.value || !portValid.value) {
-    probe.value = { state: 'fail', text: '地址或端口无效' }
+    probe.value = { state: 'fail', text: t('add.probeInvalid') }
     return
   }
-  probe.value = { state: 'checking', text: '探测中…' }
+  probe.value = { state: 'checking', text: t('add.probeChecking') }
   const result = await window.scrctl.devices.probe(ip.value.trim(), Number(port.value))
   probe.value = result.ok
-    ? { state: 'ok', text: `端口可达 ${result.ms}ms` }
-    : { state: 'fail', text: result.message === 'timeout' ? '连接超时' : `无法连通 (${result.message})` }
+    ? { state: 'ok', text: t('add.probeOk', { ms: result.ms }) }
+    : {
+        state: 'fail',
+        text: result.message === 'timeout' ? t('add.timeout') : t('add.unreachable', { reason: result.message })
+      }
 }
 
 async function submitDirect(): Promise<void> {
-  feedback.value = { kind: 'info', text: `正在连接 ${directAddress.value} …` }
+  feedback.value = { kind: 'info', text: t('add.connecting', { address: directAddress.value }) }
   const result = await connect(directAddress.value)
-  if (result.ok) finish(`已连接 ${directAddress.value}`)
-  else feedback.value = { kind: 'error', text: result.message || '连接失败' }
+  if (result.ok) finish(t('add.connected', { address: directAddress.value }))
+  else feedback.value = { kind: 'error', text: result.message || t('add.connectFailed') }
 }
 
 async function submitPair(): Promise<void> {
   const address = pairAddress.value.trim()
-  feedback.value = { kind: 'info', text: `正在与 ${address} 配对 …` }
+  feedback.value = { kind: 'info', text: t('add.pairing', { address }) }
   const paired = await window.scrctl.devices.pair(address, pairCode.value.trim())
   if (!paired.ok) {
-    feedback.value = { kind: 'error', text: paired.message || '配对失败,请确认配对码仍然有效' }
+    feedback.value = { kind: 'error', text: paired.message || t('add.pairFailed') }
     return
   }
   const host = hostOf(address)
   let target = pairConnectPort.value.trim() ? `${host}:${pairConnectPort.value.trim()}` : ''
   if (!target) {
-    feedback.value = { kind: 'info', text: '配对成功,正在查找设备的连接端口 …' }
+    feedback.value = { kind: 'info', text: t('add.pairedSearching') }
     for (let i = 0; i < 5 && !target; i++) {
       await scan()
       target = connectServices.value.find((s) => hostOf(s.address) === host)?.address ?? ''
@@ -267,13 +273,13 @@ async function submitPair(): Promise<void> {
   if (!target) {
     feedback.value = {
       kind: 'error',
-      text: '配对成功,但没有发现连接端口。请在「连接端口」中填入设备「无线调试」页面显示的端口后重试。'
+      text: t('add.pairedNoPort')
     }
     return
   }
   const result = await connect(target)
-  if (result.ok) finish(`已配对并连接 ${target}`)
-  else feedback.value = { kind: 'error', text: result.message || '连接失败' }
+  if (result.ok) finish(t('add.pairedConnected', { address: target }))
+  else feedback.value = { kind: 'error', text: result.message || t('add.connectFailed') }
 }
 
 /** Why a discovered device could not be connected. */
@@ -282,8 +288,8 @@ type RowState = { ok: boolean; kind?: FailKind; text: string }
 const rowState = ref<Record<string, RowState>>({})
 
 function netMessage(code: string): string {
-  if (code === 'timeout') return '连接超时:设备可能处于休眠,或不在本机所在的网段'
-  return `网络不可达 (${code}):确认设备与本机在同一网段;macOS 需在「系统设置 → 隐私与安全性 → 本地网络」中允许本应用`
+  if (code === 'timeout') return t('add.netTimeout')
+  return t('add.netUnreachable', { code })
 }
 
 /**
@@ -298,11 +304,11 @@ async function connectDiscovered(address: string): Promise<RowState> {
     return { ok: false, kind: 'net', text: netMessage(reachable.message) }
   }
   const result = await connect(address)
-  if (result.ok) return { ok: true, text: '已连接' }
+  if (result.ok) return { ok: true, text: t('add.connectedShort') }
   return {
     ok: false,
     kind: 'auth',
-    text: `端口可达但 ADB 认证失败(通常是设备尚未与本机配对)。原始信息: ${result.message || '无'}`
+    text: t('add.authFailed', { reason: result.message || t('add.none') })
   }
 }
 
@@ -319,14 +325,19 @@ async function submitDiscover(): Promise<void> {
   let ok = 0
   const failures: string[] = []
   for (const [i, address] of addresses.entries()) {
-    feedback.value = { kind: 'info', text: `正在连接 ${i + 1}/${addresses.length}: ${address}` }
+    feedback.value = { kind: 'info', text: t('add.connectingProgress', { i: i + 1, total: addresses.length, address }) }
     const state = await connectDiscovered(address)
     rowState.value = { ...rowState.value, [address]: state }
     if (state.ok) ok++
     else failures.push(`${address}: ${state.text}`)
   }
-  if (!failures.length) finish(`已连接 ${ok} 台设备`)
-  else feedback.value = { kind: 'error', text: `成功 ${ok} 台,失败 ${failures.length} 台。\n${failures.join('\n')}` }
+  if (!failures.length) finish(t('add.connectedDevices', { n: ok }, ok))
+  else {
+    feedback.value = {
+      kind: 'error',
+      text: `${t('add.summary', { ok, failed: failures.length })}\n${failures.join('\n')}`
+    }
+  }
 }
 
 async function submitBatch(): Promise<void> {
@@ -342,18 +353,19 @@ async function submitBatch(): Promise<void> {
       const reachable = await window.scrctl.devices.probe(host, p)
       if (!reachable.ok) {
         row.state = 'fail'
-        row.message = reachable.message === 'timeout' ? '连接超时' : `无法连通 (${reachable.message})`
+        row.message =
+          reachable.message === 'timeout' ? t('add.timeout') : t('add.unreachable', { reason: reachable.message })
         continue
       }
       const result = await connect(row.address)
       row.state = result.ok ? 'ok' : 'fail'
-      row.message = result.ok ? '已连接' : result.message || '失败'
+      row.message = result.ok ? t('add.connectedShort') : result.message || t('add.failed')
     }
   }
   await Promise.all(Array.from({ length: Math.min(6, rows.length) }, worker))
   const ok = rows.filter((r) => r.state === 'ok').length
-  if (ok === rows.length) finish(`已连接 ${ok} 台设备`)
-  else feedback.value = { kind: 'error', text: `成功 ${ok} 台,失败 ${rows.length - ok} 台,可修改后重试` }
+  if (ok === rows.length) finish(t('add.connectedDevices', { n: ok }, ok))
+  else feedback.value = { kind: 'error', text: t('add.summaryRetry', { ok, failed: rows.length - ok }) }
 }
 
 async function submit(): Promise<void> {
@@ -383,7 +395,7 @@ async function startQr(): Promise<void> {
   const name = `scrctl-${randomText(8)}`
   const password = randomText(12)
   qrState.value = 'waiting'
-  qrMessage.value = '等待手机扫描二维码 …'
+  qrMessage.value = t('add.qrWaiting')
   qrImage.value = await QRCode.toDataURL(`WIFI:T:ADB;S:${name};P:${password};;`, {
     margin: 1,
     width: 240,
@@ -396,7 +408,7 @@ async function startQr(): Promise<void> {
   while (alive() && !pairing) {
     if (Date.now() > deadline) {
       qrState.value = 'expired'
-      qrMessage.value = '二维码已过期,请重新生成'
+      qrMessage.value = t('add.qrExpired')
       return
     }
     await scan()
@@ -406,17 +418,17 @@ async function startQr(): Promise<void> {
   if (!alive() || !pairing) return
 
   qrState.value = 'pairing'
-  qrMessage.value = '已扫描,正在配对 …'
+  qrMessage.value = t('add.qrPairing')
   const paired = await window.scrctl.devices.pair(pairing.address, password)
   if (!alive()) return
   if (!paired.ok) {
     qrState.value = 'failed'
-    qrMessage.value = paired.message || '配对失败,请重新生成二维码'
+    qrMessage.value = paired.message || t('add.qrPairFailed')
     return
   }
 
   qrState.value = 'connecting'
-  qrMessage.value = '配对成功,正在连接 …'
+  qrMessage.value = t('add.qrConnecting')
   const host = hostOf(pairing.address)
   for (let i = 0; i < 10 && alive(); i++) {
     await scan()
@@ -426,10 +438,10 @@ async function startQr(): Promise<void> {
       if (!alive()) return
       if (result.ok) {
         qrState.value = 'done'
-        finish(`已配对并连接 ${target.address}`)
+        finish(t('add.pairedConnected', { address: target.address }))
       } else {
         qrState.value = 'failed'
-        qrMessage.value = result.message || '连接失败'
+        qrMessage.value = result.message || t('add.connectFailed')
       }
       return
     }
@@ -437,7 +449,7 @@ async function startQr(): Promise<void> {
   }
   if (alive()) {
     qrState.value = 'failed'
-    qrMessage.value = '配对成功,但没有发现设备的连接端口。请在「无线调试」页签手动输入。'
+    qrMessage.value = t('add.qrNoPort')
   }
 }
 
@@ -481,42 +493,15 @@ const probeClass = {
 
 const probeIcon = { idle: 'speed', checking: 'progress_activity', ok: 'check_circle', fail: 'error' } as const
 
-const tips: Record<Tab, string[]> = {
-  direct: [
-    '确保手机与本机处于同一局域网 Wi-Fi / VLAN 子网。',
-    '手机已开启「开发者选项」并启用「USB 调试」。旧版本 Android 需先用 USB 连接并执行 adb tcpip 5555 开启 TCP/IP 模式。',
-    '首次连接时,请在手机弹出的授权窗口中勾选「一律允许」。'
-  ],
-  pair: [
-    '手机进入「开发者选项 → 无线调试」,开启后点击「使用配对码配对设备」。',
-    '填入弹窗里显示的「IP 地址和端口」与 6 位配对码。配对端口与连接端口不同,通常每次都会变化。',
-    '配对成功后会自动发现连接端口,也可以手动填写「无线调试」页面主界面显示的端口。'
-  ],
-  discover: [
-    '设备需开启「无线调试」,并与本机处于同一局域网,通过 mDNS 自动发现。',
-    '列表每 8 秒自动刷新。未出现设备时,请检查路由器是否屏蔽了组播 (mDNS) 流量。',
-    '发现只代表设备开着无线调试,不代表已与本机配对。未配对的设备连接会失败,点「去配对」即可跳转。'
-  ],
-  qr: [
-    '手机进入「开发者选项 → 无线调试」,点击「使用二维码配对设备」。',
-    '扫描左侧二维码,配对与连接会自动完成,无需输入 IP 和配对码。',
-    '二维码 2 分钟内有效,每次打开页签都会生成新的二维码。'
-  ],
-  batch: [
-    '每行一个设备,支持 IP、IP:端口,以及最后一段的范围写法 192.168.1.100-120。',
-    '未写端口时默认使用 5555。重复地址会自动去重,一次最多 256 台。',
-    '这里连接的设备需要已授权过本机的调试密钥,或已开启免授权的 TCP/IP 模式。'
-  ]
-}
+const tips = computed<Record<Tab, string[]>>(() => ({
+  direct: [t('add.tips.direct1'), t('add.tips.direct2'), t('add.tips.direct3')],
+  pair: [t('add.tips.pair1'), t('add.tips.pair2'), t('add.tips.pair3')],
+  discover: [t('add.tips.discover1'), t('add.tips.discover2'), t('add.tips.discover3')],
+  qr: [t('add.tips.qr1'), t('add.tips.qr2'), t('add.tips.qr3')],
+  batch: [t('add.tips.batch1'), t('add.tips.batch2'), t('add.tips.batch3')]
+}))
 
-const helpItems = [
-  'ADB 服务显示「未运行」:检查 adb 是否已安装,或设置环境变量 ADB_PATH 后重启应用。',
-  '连接超时:确认设备与本机在同一网段,设备未休眠,防火墙未拦截 adb 端口。',
-  'failed to authenticate / unauthorized:在手机上点击「允许 USB 调试」,或撤销 USB 调试授权后重试。',
-  '局域网发现到但连接失败(端口可达):设备尚未与本机配对。在手机「无线调试」中点「使用配对码配对设备」,再到「无线调试」页签配对。',
-  '网络不可达 (No route to host / EHOSTUNREACH):macOS 请在「系统设置 → 隐私与安全性 → 本地网络」中允许本应用;同时确认设备与本机在同一网段、没有开启 VPN 代理拦截局域网。',
-  'Connection refused:设备未开启 TCP/IP 模式,请先用 USB 执行 adb tcpip 5555,或改用「无线调试」。'
-]
+const helpItems = computed(() => [1, 2, 3, 4, 5, 6].map((i) => t(`add.help.item${i}`)))
 </script>
 
 <template>
@@ -529,7 +514,7 @@ const helpItems = [
       class="relative flex max-h-[92vh] w-[95vw] max-w-[1040px] flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0f1422] shadow-2xl"
       role="dialog"
       aria-modal="true"
-      aria-label="添加新设备"
+      :aria-label="t('add.title')"
     >
       <!-- header -->
       <div class="flex items-start justify-between border-b border-white/10 bg-[#131929] px-6 py-4">
@@ -541,7 +526,7 @@ const helpItems = [
           </div>
           <div>
             <div class="flex items-center gap-2.5">
-              <h2 class="text-base font-bold tracking-tight text-white">添加新设备</h2>
+              <h2 class="text-base font-bold tracking-tight text-white">{{ t('add.title') }}</h2>
               <span
                 v-if="adb"
                 class="flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px]"
@@ -555,15 +540,15 @@ const helpItems = [
                   class="h-1.5 w-1.5 rounded-full"
                   :class="adb.running ? 'animate-pulse bg-accent-success' : 'bg-red-500'"
                 ></span>
-                ADB服务: {{ adb.running ? '运行中' : '未运行' }} ({{ adb.port }})
+                {{ t('add.adbService', { state: adb.running ? t('add.adbRunning') : t('add.adbStopped'), address: adb.host + ':' + adb.port }) }}
               </span>
             </div>
-            <p class="mt-0.5 text-xs text-slate-400">支持局域网自动发现、TCP/IP直连、无线扫码配对及批量导入</p>
+            <p class="mt-0.5 text-xs text-slate-400">{{ t('add.subtitle') }}</p>
           </div>
         </div>
         <button
           class="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
-          title="关闭 (Esc)"
+          :title="t('add.closeTitle')"
           @click="close"
         >
           <span class="material-symbols-outlined text-xl">close</span>
@@ -573,27 +558,27 @@ const helpItems = [
       <!-- tabs -->
       <div class="flex items-center gap-1 overflow-x-auto border-b border-white/10 bg-[#131929] px-6 text-xs font-semibold">
         <button
-          v-for="t in tabs"
-          :key="t.id"
+          v-for="tb in tabs"
+          :key="tb.id"
           class="flex shrink-0 items-center gap-1.5 border-b-2 px-3.5 py-3 whitespace-nowrap transition-all"
           :class="
-            tab === t.id
+            tab === tb.id
               ? 'border-primary bg-white/5 font-bold text-white'
               : 'border-transparent text-slate-400 hover:bg-white/5 hover:text-slate-200'
           "
-          @click="tab = t.id"
+          @click="tab = tb.id"
         >
-          <span class="material-symbols-outlined text-base" :class="{ 'text-primary': tab === t.id }">{{
-            t.icon
+          <span class="material-symbols-outlined text-base" :class="{ 'text-primary': tab === tb.id }">{{
+            tb.icon
           }}</span>
-          {{ t.label }}
-          <span v-if="t.hint" class="rounded bg-white/10 px-1.5 py-px font-mono text-[9px] text-slate-400">{{
-            t.hint
+          {{ tb.label }}
+          <span v-if="tb.hint" class="rounded bg-white/10 px-1.5 py-px font-mono text-[9px] text-slate-400">{{
+            tb.hint
           }}</span>
           <span
-            v-if="t.id === 'discover' && connectServices.length"
+            v-if="tb.id === 'discover' && connectServices.length"
             class="rounded bg-accent-success/20 px-1.5 py-px font-mono text-[9px] font-bold text-accent-success"
-            >{{ connectServices.length }}台</span
+            >{{ t('add.deviceCount', { n: connectServices.length }, connectServices.length) }}</span
           >
         </button>
       </div>
@@ -608,7 +593,7 @@ const helpItems = [
               <div class="flex items-center justify-between border-b border-white/5 pb-3">
                 <div class="flex items-center gap-2">
                   <span class="material-symbols-outlined text-xl text-primary">cable</span>
-                  <span class="text-sm font-bold tracking-wide whitespace-nowrap text-white">直接连接参数</span>
+                  <span class="text-sm font-bold tracking-wide whitespace-nowrap text-white">{{ t('add.directTitle') }}</span>
                 </div>
                 <span
                   class="flex items-center gap-1 rounded border px-2.5 py-1 font-mono text-[10px]"
@@ -618,14 +603,14 @@ const helpItems = [
                     class="material-symbols-outlined text-xs"
                     :class="{ 'animate-spin': probe.state === 'checking' }"
                     >{{ probeIcon[probe.state] }}</span
-                  >{{ probe.text }}
+                  >{{ probe.state === 'idle' ? t('add.probeIdle') : probe.text }}
                 </span>
               </div>
 
               <div class="flex flex-col gap-1.5">
                 <label :class="labelClass"
-                  ><span>设备 IP 地址 (IPv4) <span class="text-red-400">*</span></span>
-                  <span class="font-mono text-[10px] text-slate-500">局域网静态或 DHCP 分配 IP</span></label
+                  ><span>{{ t('add.ipLabel') }} <span class="text-red-400">*</span></span>
+                  <span class="font-mono text-[10px] text-slate-500">{{ t('add.ipHint') }}</span></label
                 >
                 <div class="relative flex items-center">
                   <span
@@ -647,15 +632,15 @@ const helpItems = [
                     :disabled="!ipValid || !portValid || probe.state === 'checking'"
                     @click="runProbe"
                   >
-                    <span class="material-symbols-outlined text-sm">network_ping</span>探测
+                    <span class="material-symbols-outlined text-sm">network_ping</span>{{ t('add.probe') }}
                   </button>
                 </div>
-                <span v-if="ip && !ipValid" class="text-[10px] text-red-400">请输入有效的 IPv4 地址</span>
+                <span v-if="ip && !ipValid" class="text-[10px] text-red-400">{{ t('add.ipInvalid') }}</span>
               </div>
 
               <div class="grid grid-cols-2 gap-4">
                 <div class="flex flex-col gap-1.5">
-                  <label :class="labelClass">ADB 调试端口 <span class="text-red-400">*</span></label>
+                  <label :class="labelClass">{{ t('add.portLabel') }} <span class="text-red-400">*</span></label>
                   <div class="relative">
                     <input
                       ref="portInput"
@@ -695,27 +680,27 @@ const helpItems = [
                       "
                       @click="customPort"
                     >
-                      自定义
+                      {{ t('add.customPort') }}
                     </button>
                   </div>
                 </div>
 
                 <div class="flex flex-col gap-1.5">
-                  <label :class="labelClass">分配至设备分组</label>
+                  <label :class="labelClass">{{ t('add.assignGroup') }}</label>
                   <select
                     v-model="groupId"
                     class="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2.5 text-xs font-medium text-slate-200 outline-none focus:ring-1 focus:ring-primary"
                   >
-                    <option value="">未分组设备</option>
+                    <option value="">{{ t('sidebar.ungrouped') }}</option>
                     <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.label }}</option>
                   </select>
-                  <span class="mt-1 truncate text-[10px] text-slate-500">连接成功后自动归入该分组</span>
+                  <span class="mt-1 truncate text-[10px] text-slate-500">{{ t('add.assignGroupHint') }}</span>
                 </div>
               </div>
 
               <div class="flex items-center gap-1.5 border-t border-white/5 pt-3 text-xs text-slate-400">
                 <span class="material-symbols-outlined text-base text-slate-500">security</span>
-                首次连接需在手机上授权本机的 RSA 调试密钥
+                {{ t('add.rsaNote') }}
               </div>
               <button type="submit" class="hidden"></button>
             </form>
@@ -724,11 +709,11 @@ const helpItems = [
             <form v-else-if="tab === 'pair'" :class="[cardClass, 'space-y-5']" @submit.prevent="submit">
               <div class="flex items-center gap-2 border-b border-white/5 pb-3">
                 <span class="material-symbols-outlined text-xl text-primary">settings_remote</span>
-                <span class="text-sm font-bold tracking-wide text-white">无线调试配对 (Android 11+)</span>
+                <span class="text-sm font-bold tracking-wide text-white">{{ t('add.pairTitle') }}</span>
               </div>
 
               <div v-if="pairingServices.length" class="flex flex-wrap items-center gap-2 text-xs">
-                <span class="text-slate-400">检测到正在配对的设备:</span>
+                <span class="text-slate-400">{{ t('add.pairingDetected') }}</span>
                 <button
                   v-for="s in pairingServices"
                   :key="s.address"
@@ -743,8 +728,8 @@ const helpItems = [
               <div class="grid grid-cols-2 gap-4">
                 <div class="flex flex-col gap-1.5">
                   <label :class="labelClass"
-                    ><span>配对地址 <span class="text-red-400">*</span></span>
-                    <span class="font-mono text-[10px] text-slate-500">IP:配对端口</span></label
+                    ><span>{{ t('add.pairAddress') }} <span class="text-red-400">*</span></span>
+                    <span class="font-mono text-[10px] text-slate-500">{{ t('add.pairAddressHint') }}</span></label
                   >
                   <input
                     v-model="pairAddress"
@@ -756,7 +741,7 @@ const helpItems = [
                 </div>
                 <div class="flex flex-col gap-1.5">
                   <label :class="labelClass"
-                    ><span>6 位配对码 <span class="text-red-400">*</span></span></label
+                    ><span>{{ t('add.pairCode') }} <span class="text-red-400">*</span></span></label
                   >
                   <input
                     v-model="pairCode"
@@ -772,24 +757,24 @@ const helpItems = [
               <div class="grid grid-cols-2 gap-4">
                 <div class="flex flex-col gap-1.5">
                   <label :class="labelClass"
-                    ><span>连接端口</span
-                    ><span class="font-mono text-[10px] text-slate-500">可留空,自动发现</span></label
+                    ><span>{{ t('add.connectPort') }}</span
+                    ><span class="font-mono text-[10px] text-slate-500">{{ t('add.connectPortHint') }}</span></label
                   >
                   <input
                     v-model="pairConnectPort"
                     :class="[inputClass, !pairConnectPortValid ? 'ring-1 ring-red-500/70' : '']"
-                    placeholder="无线调试页面显示的端口"
+                    :placeholder="t('add.connectPortPlaceholder')"
                     inputmode="numeric"
                     maxlength="5"
                   />
                 </div>
                 <div class="flex flex-col gap-1.5">
-                  <label :class="labelClass">分配至设备分组</label>
+                  <label :class="labelClass">{{ t('add.assignGroup') }}</label>
                   <select
                     v-model="groupId"
                     class="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2.5 text-xs font-medium text-slate-200 outline-none focus:ring-1 focus:ring-primary"
                   >
-                    <option value="">未分组设备</option>
+                    <option value="">{{ t('sidebar.ungrouped') }}</option>
                     <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.label }}</option>
                   </select>
                 </div>
@@ -802,7 +787,7 @@ const helpItems = [
               <div class="flex items-center justify-between border-b border-white/5 pb-3">
                 <div class="flex items-center gap-2">
                   <span class="material-symbols-outlined text-xl text-primary">radar</span>
-                  <span class="text-sm font-bold tracking-wide text-white">局域网发现的设备</span>
+                  <span class="text-sm font-bold tracking-wide text-white">{{ t('add.discoveredTitle') }}</span>
                 </div>
                 <div class="flex items-center gap-2">
                   <button
@@ -810,7 +795,7 @@ const helpItems = [
                     class="rounded px-2.5 py-1 text-xs text-slate-300 hover:bg-white/10"
                     @click="toggleAllPicked"
                   >
-                    {{ picked.size === connectServices.length ? '取消全选' : '全选' }}
+                    {{ picked.size === connectServices.length ? t('toolbar.deselectAll') : t('toolbar.selectAll') }}
                   </button>
                   <button
                     class="flex items-center gap-1 rounded bg-white/10 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-white/20 disabled:opacity-50"
@@ -819,14 +804,14 @@ const helpItems = [
                   >
                     <span class="material-symbols-outlined text-sm" :class="{ 'animate-spin': scanning }"
                       >refresh</span
-                    >{{ scanning ? '扫描中' : '重新扫描' }}
+                    >{{ scanning ? t('add.scanning') : t('add.rescan') }}
                   </button>
                 </div>
               </div>
 
               <div v-if="!connectServices.length" class="flex flex-col items-center gap-2 py-10 text-slate-500">
                 <span class="material-symbols-outlined text-4xl" :class="{ 'animate-pulse': scanning }">radar</span>
-                <span class="text-xs">{{ scanning ? '正在扫描局域网 …' : '没有发现已开启无线调试的设备' }}</span>
+                <span class="text-xs">{{ scanning ? t('add.scanningLan') : t('add.noneFound') }}</span>
               </div>
               <ul v-else class="space-y-2">
                 <li
@@ -865,18 +850,18 @@ const helpItems = [
                     class="shrink-0 rounded-lg bg-primary px-2.5 py-1.5 text-[11px] font-bold whitespace-nowrap text-white transition-colors hover:bg-blue-700"
                     @click.stop="pairDiscovered(s.address)"
                   >
-                    去配对
+                    {{ t('add.goPair') }}
                   </button>
                 </li>
               </ul>
 
               <div class="flex items-center gap-2 border-t border-white/5 pt-3">
-                <label class="text-xs font-semibold text-slate-300">分配至设备分组</label>
+                <label class="text-xs font-semibold text-slate-300">{{ t('add.assignGroup') }}</label>
                 <select
                   v-model="groupId"
                   class="w-56 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-slate-200 outline-none focus:ring-1 focus:ring-primary"
                 >
-                  <option value="">未分组设备</option>
+                  <option value="">{{ t('sidebar.ungrouped') }}</option>
                   <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.label }}</option>
                 </select>
               </div>
@@ -887,18 +872,18 @@ const helpItems = [
               <div class="flex items-center justify-between border-b border-white/5 pb-3">
                 <div class="flex items-center gap-2">
                   <span class="material-symbols-outlined text-xl text-primary">qr_code_scanner</span>
-                  <span class="text-sm font-bold tracking-wide text-white">扫码配对</span>
+                  <span class="text-sm font-bold tracking-wide text-white">{{ t('add.tabQr') }}</span>
                 </div>
                 <button
                   class="flex items-center gap-1 rounded bg-white/10 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-white/20"
                   @click="startQr"
                 >
-                  <span class="material-symbols-outlined text-sm">refresh</span>重新生成
+                  <span class="material-symbols-outlined text-sm">refresh</span>{{ t('add.regenerate') }}
                 </button>
               </div>
               <div class="flex flex-col items-center gap-4 py-2">
                 <div class="relative rounded-xl bg-white p-3">
-                  <img v-if="qrImage" :src="qrImage" class="h-60 w-60" alt="ADB 无线配对二维码" />
+                  <img v-if="qrImage" :src="qrImage" class="h-60 w-60" :alt="t('add.qrAlt')" />
                   <div v-else class="h-60 w-60"></div>
                   <div
                     v-if="qrState === 'expired' || qrState === 'failed' || qrState === 'pairing' || qrState === 'connecting'"
@@ -930,12 +915,12 @@ const helpItems = [
                 </div>
               </div>
               <div class="flex items-center gap-2 border-t border-white/5 pt-3">
-                <label class="text-xs font-semibold text-slate-300">分配至设备分组</label>
+                <label class="text-xs font-semibold text-slate-300">{{ t('add.assignGroup') }}</label>
                 <select
                   v-model="groupId"
                   class="w-56 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-slate-200 outline-none focus:ring-1 focus:ring-primary"
                 >
-                  <option value="">未分组设备</option>
+                  <option value="">{{ t('sidebar.ungrouped') }}</option>
                   <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.label }}</option>
                 </select>
               </div>
@@ -946,12 +931,12 @@ const helpItems = [
               <div class="flex items-center justify-between border-b border-white/5 pb-3">
                 <div class="flex items-center gap-2">
                   <span class="material-symbols-outlined text-xl text-primary">playlist_add</span>
-                  <span class="text-sm font-bold tracking-wide text-white">批量导入设备地址</span>
+                  <span class="text-sm font-bold tracking-wide text-white">{{ t('add.batchTitle') }}</span>
                 </div>
                 <span class="font-mono text-[10px] text-slate-400">
-                  有效 <span class="text-accent-success">{{ batch.targets.length }}</span>
+                  {{ t('add.valid') }} <span class="text-accent-success">{{ batch.targets.length }}</span>
                   <template v-if="batch.invalid.length">
-                    · 无效 <span class="text-red-400">{{ batch.invalid.length }}</span></template
+                    · {{ t('add.invalid') }} <span class="text-red-400">{{ batch.invalid.length }}</span></template
                   >
                 </span>
               </div>
@@ -964,7 +949,7 @@ const helpItems = [
                 :disabled="busy"
               ></textarea>
               <p v-if="batch.invalid.length" class="truncate text-[11px] text-red-400">
-                无法识别: {{ batch.invalid.slice(0, 5).join('、') }}{{ batch.invalid.length > 5 ? ' …' : '' }}
+                {{ t('add.unrecognized') }} {{ batch.invalid.slice(0, 5).join(t('add.listSeparator')) }}{{ batch.invalid.length > 5 ? ' …' : '' }}
               </p>
 
               <ul v-if="batchRows.length" class="custom-scrollbar max-h-40 space-y-1 overflow-y-auto pr-1">
@@ -997,12 +982,12 @@ const helpItems = [
               </ul>
 
               <div class="flex items-center gap-2 border-t border-white/5 pt-3">
-                <label class="text-xs font-semibold text-slate-300">分配至设备分组</label>
+                <label class="text-xs font-semibold text-slate-300">{{ t('add.assignGroup') }}</label>
                 <select
                   v-model="groupId"
                   class="w-56 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-slate-200 outline-none focus:ring-1 focus:ring-primary"
                 >
-                  <option value="">未分组设备</option>
+                  <option value="">{{ t('sidebar.ungrouped') }}</option>
                   <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.label }}</option>
                 </select>
               </div>
@@ -1014,7 +999,7 @@ const helpItems = [
             <div class="space-y-3 rounded-xl border border-white/10 bg-[#131929] p-5 shadow-lg">
               <div class="flex items-center gap-2 border-b border-white/5 pb-2.5 text-xs font-bold text-slate-200">
                 <span class="material-symbols-outlined text-base text-primary">tips_and_updates</span>
-                <span>{{ tabs.find((t) => t.id === tab)?.label }} · 使用指南</span>
+                <span>{{ t('add.guide', { name: tabs.find((tb) => tb.id === tab)?.label ?? '' }) }}</span>
               </div>
               <ul class="space-y-2 text-xs text-slate-400">
                 <li v-for="tip in tips[tab]" :key="tip" class="flex items-start gap-2">
@@ -1032,16 +1017,16 @@ const helpItems = [
                 <span class="material-symbols-outlined text-lg text-blue-400">radar</span>
                 <div>
                   <div class="font-semibold text-slate-200">
-                    发现局域网内可连接的设备 ({{ connectServices.length }}台)
+                    {{ t('add.foundBanner', { n: connectServices.length }, connectServices.length) }}
                   </div>
-                  <div class="text-[11px] text-slate-400">无需手动输入 IP,可一键批量连接</div>
+                  <div class="text-[11px] text-slate-400">{{ t('add.foundBannerHint') }}</div>
                 </div>
               </div>
               <button
                 class="rounded-lg bg-primary px-3 py-1.5 font-bold whitespace-nowrap text-white transition-colors hover:bg-blue-700"
                 @click="tab = 'discover'"
               >
-                查看发现列表
+                {{ t('add.viewDiscovered') }}
               </button>
             </div>
           </div>
@@ -1063,7 +1048,7 @@ const helpItems = [
         </div>
 
         <div v-if="showHelp" class="rounded-lg border border-white/10 bg-white/5 p-4">
-          <div class="mb-2 text-xs font-bold text-slate-200">连接失败排查指引</div>
+          <div class="mb-2 text-xs font-bold text-slate-200">{{ t('add.helpTitle') }}</div>
           <ul class="list-disc space-y-1.5 pl-4 text-xs text-slate-400">
             <li v-for="h in helpItems" :key="h">{{ h }}</li>
           </ul>
@@ -1076,14 +1061,14 @@ const helpItems = [
           class="flex items-center gap-1 text-xs text-slate-400 transition-colors hover:text-primary"
           @click="showHelp = !showHelp"
         >
-          <span class="material-symbols-outlined text-sm">help_outline</span>连接失败排查指引
+          <span class="material-symbols-outlined text-sm">help_outline</span>{{ t('add.helpTitle') }}
         </button>
         <div class="flex items-center gap-2.5">
           <button
             class="rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-300 transition-colors hover:bg-white/10"
             @click="close"
           >
-            取消
+            {{ t('common.cancel') }}
           </button>
           <button
             v-if="tab !== 'qr'"
@@ -1094,7 +1079,7 @@ const helpItems = [
             <span class="material-symbols-outlined text-sm" :class="{ 'animate-spin': busy }">{{
               busy ? 'progress_activity' : 'bolt'
             }}</span>
-            {{ busy ? '处理中…' : submitLabel }}
+            {{ busy ? t('add.processing') : submitLabel }}
           </button>
         </div>
       </div>

@@ -13,9 +13,12 @@ files:
   - '!node_modules/**'
 
 # scrcpy-server 通过 process.resourcesPath 读取(见 src/main/scrcpy/session.ts)
+# jsrunner 是设备端脚本引擎(dex jar),由 npm run build:jsrunner 生成,见 src/main/tasks/jsRunner.ts
 extraResources:
   - from: resources/scrcpy-server
     to: scrcpy-server
+  - from: resources/jsrunner
+    to: jsrunner
 
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 
@@ -23,8 +26,14 @@ artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 # 产物由 CI 的 upload-artifact 收集;要发布到 Releases 时再改为 github 配置并提供 GH_TOKEN
 publish: null
 
+# 内置 adb:由 scripts/fetch-platform-tools.mjs 下载到 resources/platform-tools/<platform>/。
+# 运行时只有在系统里找不到 adb 时才会用到(见 src/main/adb.ts)
 mac:
   category: public.app-category.developer-tools
+  extraResources:
+    - from: resources/platform-tools/darwin
+      to: platform-tools
+      filter: ['adb']
   target:
     - target: dmg
       arch: [x64, arm64]
@@ -32,6 +41,10 @@ mac:
       arch: [x64, arm64]
 
 win:
+  extraResources:
+    - from: resources/platform-tools/win32
+      to: platform-tools
+      filter: ['adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll']
   target:
     - target: nsis
       arch: [x64]
@@ -44,6 +57,10 @@ nsis:
   perMachine: false
 
 linux:
+  extraResources:
+    - from: resources/platform-tools/linux
+      to: platform-tools
+      filter: ['adb']
   category: Utility
   maintainer: scrctl
   target:

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { StreamEvent, StreamPacket } from '@shared/types'
 import { H264Decoder } from '@/services/h264'
-import { removeOfflineDevice, runBatchAction } from '@/services/actions'
-import { openStream, type StreamHandle } from '@/services/streams'
+import { runBatchAction } from '@/services/actions'
+import { openStream, streamOptionsFor, type StreamHandle } from '@/services/streams'
 import {
   MAX_STREAM_RETRIES,
   STREAM_RETRY_DELAY_MS,
@@ -16,15 +17,18 @@ import { useSelectionStore } from '@/stores/selection'
 import { useTasksStore } from '@/stores/tasks'
 import { useUiStore } from '@/stores/ui'
 import { useDevicesStore } from '@/stores/devices'
+import { useSettingsStore } from '@/stores/settings'
 import type { DeviceView } from '@/types'
 
 const props = defineProps<{ device: DeviceView; compact?: boolean }>()
 
+const { t } = useI18n()
 const selection = useSelectionStore()
 const tasks = useTasksStore()
 const ui = useUiStore()
 const groups = useGroupsStore()
 const devices = useDevicesStore()
+const settings = useSettingsStore()
 
 const root = ref<HTMLElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
@@ -121,7 +125,8 @@ function closeDecoder(): void {
 
 /** Decode only while the tile is in the viewport and the window is visible. */
 function syncDecode(): void {
-  const active = onScreen && pageVisible && !!handle
+  // autoThrottle: nothing is decoded while the window is minimized or hidden
+  const active = onScreen && (pageVisible || !settings.settings.autoThrottle) && !!handle
   if (active && !decoder) {
     decoder = new H264Decoder({ hardware: false, onFrame: draw })
   } else if (!active && decoder) {
@@ -137,6 +142,19 @@ function onVisibilityChange(): void {
   pageVisible = !document.hidden
   syncDecode()
 }
+
+// the parameters of this device changed (its own, or the defaults it follows): reconnect with them
+watch(
+  () => JSON.stringify(streamOptionsFor('wall', props.device.serial)),
+  () => {
+    if (!handle) return
+    stopStream()
+    retries = 0
+    startStream()
+  }
+)
+
+watch(() => settings.settings.autoThrottle, syncDecode)
 
 watch(wantsStream, (wanted) => {
   if (wanted) {
@@ -180,23 +198,21 @@ function reconnect(): void {
   void runBatchAction('reconnect', [props.device.serial])
 }
 
-function deleteOffline(): void {
-  void removeOfflineDevice(props.device.serial)
-}
-
 function remove(): void {
   if (groups.groupOf(props.device.serial)) {
     groups.assign([props.device.serial], null)
-    ui.notify(`设备 ${props.device.number} 已移出分组`)
-  } else if (devices.forget(props.device.serial)) {
-    ui.notify(`已删除离线设备 ${props.device.number}`)
+    ui.notify(t('device.removedFromGroup', { n: props.device.number }))
   } else {
-    ui.notify('在线设备无法删除,请先断开连接', 'error')
+    ui.notify(t('device.cannotRemoveOnline'), 'error')
   }
 }
 
 function showInfo(): void {
   ui.infoSerial = props.device.serial
+}
+
+function editEncoding(): void {
+  ui.streamSerial = props.device.serial
 }
 </script>
 
@@ -223,7 +239,7 @@ function showInfo(): void {
     >
       <span class="material-symbols-outlined text-5xl">{{ failure ? 'cloud_off' : 'smartphone' }}</span>
       <span v-if="failure" class="line-clamp-3 px-3 text-center text-[10px] text-red-400/80">{{ failure }}</span>
-      <span v-else-if="!device.mock" class="text-[10px] text-slate-500">正在连接画面…</span>
+      <span v-else-if="!device.mock" class="text-[10px] text-slate-500">{{ t('device.connecting') }}</span>
     </div>
 
     <!-- top bar -->
@@ -278,21 +294,20 @@ function showInfo(): void {
       <span
         class="text-[10px] font-bold uppercase"
         :class="device.state === 'abnormal' ? 'text-red-400' : 'text-slate-500'"
-        >{{ device.state === 'abnormal' ? (device.rawState === 'unauthorized' ? '未授权' : '通讯异常') : '设备离线' }}</span
+        >{{
+          device.state === 'abnormal'
+            ? device.rawState === 'unauthorized'
+              ? t('device.unauthorized')
+              : t('device.commError')
+            : t('device.offlineStandby')
+        }}</span
       >
       <div class="mt-4 flex max-w-full flex-wrap items-center justify-center gap-2 px-2">
         <button
           class="rounded-full bg-red-500 px-4 py-1.5 text-[10px] font-bold text-white shadow-lg shadow-red-500/20 transition-colors hover:bg-red-600"
           @click.stop="reconnect"
         >
-          重连设备
-        </button>
-        <button
-          v-if="device.state === 'offline'"
-          class="rounded-full border border-white/15 bg-black/40 px-4 py-1.5 text-[10px] font-bold text-slate-200 transition-colors hover:border-red-500/40 hover:bg-red-500/80 hover:text-white"
-          @click.stop="deleteOffline"
-        >
-          删除设备
+          {{ t('device.reconnectDevice') }}
         </button>
       </div>
     </div>
@@ -306,26 +321,33 @@ function showInfo(): void {
         class="pointer-events-auto flex w-3/4 items-center justify-center gap-1 rounded-lg bg-white py-2 text-[11px] font-bold text-primary shadow-xl transition-transform active:scale-95"
         @click.stop="open"
       >
-        <span class="material-symbols-outlined text-sm">open_in_new</span> 快速打开
+        <span class="material-symbols-outlined text-sm">open_in_new</span> {{ t('device.quickOpen') }}
       </button>
-      <div v-if="!compact" class="pointer-events-auto flex gap-2">
+      <div v-if="!compact" class="pointer-events-auto flex gap-1.5">
         <button
-          class="rounded-lg border border-white/10 bg-black/40 p-2.5 text-white transition-colors hover:bg-white/20"
-          title="重启"
+          class="rounded-lg border border-white/10 bg-black/40 p-2 text-white transition-colors hover:bg-white/20"
+          :title="t('device.reboot')"
           @click.stop="reboot"
         >
           <span class="material-symbols-outlined text-lg leading-none">refresh</span>
         </button>
         <button
-          class="rounded-lg border border-white/10 bg-black/40 p-2.5 text-white transition-colors hover:bg-red-500/40"
-          title="移出分组 / 删除"
+          class="rounded-lg border border-white/10 bg-black/40 p-2 text-white transition-colors hover:bg-red-500/40"
+          :title="t('device.removeOrDelete')"
           @click.stop="remove"
         >
           <span class="material-symbols-outlined text-lg leading-none">delete</span>
         </button>
         <button
-          class="rounded-lg border border-white/10 bg-black/40 p-2.5 text-white transition-colors hover:bg-white/20"
-          title="详情"
+          class="rounded-lg border border-white/10 bg-black/40 p-2 text-white transition-colors hover:bg-white/20"
+          :title="t('streamDialog.openTitle')"
+          @click.stop="editEncoding"
+        >
+          <span class="material-symbols-outlined text-lg leading-none">tune</span>
+        </button>
+        <button
+          class="rounded-lg border border-white/10 bg-black/40 p-2 text-white transition-colors hover:bg-white/20"
+          :title="t('device.details')"
           @click.stop="showInfo"
         >
           <span class="material-symbols-outlined text-lg leading-none">info</span>
@@ -346,7 +368,7 @@ function showInfo(): void {
         <span
           class="truncate text-[11px] font-medium"
           :class="!online ? 'text-red-400' : 'text-slate-200'"
-          >{{ !online ? '无运行任务 / 离线待机' : (task ?? '空闲') }}</span
+          >{{ !online ? t('device.noTaskOffline') : (task ?? t('device.idle')) }}</span
         >
       </div>
       <div class="flex min-w-0 items-center justify-between gap-1.5">

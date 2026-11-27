@@ -1,18 +1,9 @@
 import type { BatchAction, BatchResult } from '@shared/types'
+import { t, tn } from '@/i18n'
 import { useDevicesStore } from '@/stores/devices'
 import { useGroupsStore } from '@/stores/groups'
 import { useSelectionStore } from '@/stores/selection'
 import { useUiStore } from '@/stores/ui'
-
-const LABELS: Record<BatchAction, string> = {
-  reboot: '重启',
-  shutdown: '关机',
-  install: '安装',
-  uninstall: '卸载',
-  clean: '清理',
-  upload: '上传',
-  reconnect: '重连'
-}
 
 /**
  * Runs an adb action on the given devices (the main process limits the concurrency) and reports
@@ -25,58 +16,68 @@ export async function runBatchAction(
 ): Promise<BatchResult | null> {
   const ui = useUiStore()
   const devices = useDevicesStore()
-  const label = LABELS[action]
+  const label = t(`batch.actions.${action}`)
 
-  // reconnecting is meant for devices that are not healthy; everything else needs an online device
+  // reconnecting is meant for devices that are not healthy, only wireless devices can be disconnected,
+  // everything else needs an online device
   const targets = serials.filter((serial) => {
-    const state = devices.bySerial.get(serial)?.state
-    return action === 'reconnect' ? state !== 'online' : state === 'online'
+    const device = devices.bySerial.get(serial)
+    if (!device) return false
+    if (action === 'disconnect') return device.connection === 'wifi'
+    return action === 'reconnect' ? device.state !== 'online' : device.state === 'online'
   })
   if (!targets.length) {
-    ui.notify(serials.length ? `${label}: 所选设备当前都不可用` : `${label}: 请先选择设备`, 'error')
+    const reason = action === 'disconnect' ? t('batch.noWireless') : t('batch.noneAvailable')
+    ui.notify(serials.length ? `${label}: ${reason}` : `${label}: ${t('batch.selectFirst')}`, 'error')
     return null
   }
   if (targets.some((s) => devices.bySerial.get(s)?.mock)) {
-    ui.notify(`${label}: 演示数据不支持该操作`, 'error')
+    ui.notify(`${label}: ${t('batch.mockUnsupported')}`, 'error')
     return null
   }
 
-  if (options.confirm && !(await ui.confirm(`${label} ${targets.length} 台设备?`))) return null
+  if (options.confirm && !(await ui.confirm(tn('batch.confirm', targets.length, { action: label })))) return null
 
   let arg: string | undefined
   if (action === 'install') {
     const file = await window.scrctl.dialogs.pickFile({
-      title: '选择要安装的 APK',
-      filters: [{ name: 'Android 安装包', extensions: ['apk'] }]
+      title: t('batch.pickApk'),
+      filters: [{ name: t('batch.apkFilter'), extensions: ['apk'] }]
     })
     if (!file) return null
     arg = file
   } else if (action === 'upload') {
-    const file = await window.scrctl.dialogs.pickFile({ title: '选择要上传的文件' })
+    const file = await window.scrctl.dialogs.pickFile({ title: t('batch.pickUpload') })
     if (!file) return null
     arg = file
   } else if (action === 'uninstall') {
     const pkg = await ui.ask({
-      title: `卸载应用 (${targets.length} 台设备)`,
-      placeholder: '包名,例如 com.example.app',
-      confirmLabel: '卸载'
+      title: tn('batch.uninstallTitle', targets.length),
+      placeholder: t('batch.packagePlaceholder'),
+      confirmLabel: t('batch.actions.uninstall')
     })
     if (!pkg?.trim()) return null
     arg = pkg.trim()
   }
 
   const off = window.scrctl.devices.onBatchProgress((p) => {
-    if (p.action === action) ui.notify(`${label}: ${p.done}/${p.total}${p.failed ? `,失败 ${p.failed}` : ''}`)
+    if (p.action === action) {
+      const failed = p.failed ? tn('batch.progressFailed', p.failed) : ''
+      ui.notify(`${label}: ${p.done}/${p.total}${failed}`)
+    }
   })
   try {
     const result = await window.scrctl.devices.batch({ serials: targets, action, arg })
     if (result.failed.length) {
       ui.notify(
-        `${label}: 成功 ${result.succeeded.length},失败 ${result.failed.length} (${result.failed[0].message})`,
+        `${label}: ${tn('batch.resultFailed', result.failed.length, {
+          ok: result.succeeded.length,
+          reason: result.failed[0].message
+        })}`,
         'error'
       )
     } else {
-      ui.notify(`${label}: ${result.succeeded.length} 台设备已完成`, 'success')
+      ui.notify(`${label}: ${tn('batch.resultDone', result.succeeded.length)}`, 'success')
     }
     return result
   } finally {
@@ -84,26 +85,50 @@ export async function runBatchAction(
   }
 }
 
-/** Drops a remembered device that is not connected right now. */
-export async function removeOfflineDevice(serial: string): Promise<void> {
-  const ui = useUiStore()
-  const devices = useDevicesStore()
-  const device = devices.bySerial.get(serial)
-  if (!device || device.state !== 'offline') {
-    ui.notify('只能删除离线设备', 'error')
-    return
-  }
-  if (device.mock) {
-    ui.notify('演示数据不支持删除设备', 'error')
-    return
-  }
-  if (!(await ui.confirm('删除设备', `从列表中移除离线设备 ${device.number}?重新连接后会再次出现。`))) return
-  if (!devices.forget(serial)) {
-    ui.notify('设备仍在连接中,请先断开后再删除', 'error')
-    return
-  }
+/** Forgets a device and clears its group and selection; false when it is connected again. */
+function dropDevice(serial: string): boolean {
+  if (!useDevicesStore().forget(serial)) return false
   useGroupsStore().assign([serial], null)
   const selection = useSelectionStore()
   if (selection.has(serial)) selection.toggle(serial)
-  ui.notify(`已删除离线设备 ${device.number}`)
+  return true
+}
+
+/** Disconnects the offline devices among `serials` and drops them from the list. */
+export async function removeOfflineDevices(serials: string[]): Promise<void> {
+  const ui = useUiStore()
+  const devices = useDevicesStore()
+  if (!serials.length) {
+    ui.notify(t('batch.removeNeedSelection'), 'error')
+    return
+  }
+  const targets = serials
+    .map((serial) => devices.bySerial.get(serial))
+    .filter((d): d is NonNullable<typeof d> => !!d && d.state === 'offline' && !d.mock)
+  if (!targets.length) {
+    ui.notify(t('batch.removeOnlyOffline'), 'error')
+    return
+  }
+  const skipped = serials.length - targets.length
+  const note = skipped ? tn('batch.removeSkippedNote', skipped) : ''
+  if (!(await ui.confirm(t('batch.removeTitle'), tn('batch.removeMessage', targets.length, { note })))) return
+
+  const result = await window.scrctl.devices.batch({ serials: targets.map((d) => d.serial), action: 'disconnect' })
+  const failed = new Set(result.failed.map((f) => f.serial))
+  let removed = 0
+  for (const device of targets) {
+    if (!failed.has(device.serial) && dropDevice(device.serial)) removed++
+  }
+  if (removed < targets.length) {
+    const first = result.failed[0]?.message
+    ui.notify(
+      tn('batch.removePartial', removed, {
+        kept: targets.length - removed,
+        reason: first ? ` (${first})` : ''
+      }),
+      'error'
+    )
+  } else {
+    ui.notify(tn('batch.removeDone', removed, { skipped: skipped ? tn('batch.removeDoneSkipped', skipped) : '' }), 'success')
+  }
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { formatAt, upcomingRuns } from '@shared/schedule'
 import type { ScriptNode, ScriptProject, TaskInput, TaskSchedule, TaskScheduleKind } from '@shared/types'
 import { whenText } from '@/services/taskFormat'
@@ -10,6 +11,7 @@ import { useUiStore } from '@/stores/ui'
 const props = defineProps<{ taskId: string | null }>()
 const emit = defineEmits<{ close: []; saved: [id: string] }>()
 
+const { t } = useI18n()
 const tasks = useTasksStore()
 const devices = useDevicesStore()
 const ui = useUiStore()
@@ -131,7 +133,7 @@ watch(
 
 /* ---- targets ---- */
 
-const groupOptions = computed(() => Object.entries(tasks.groups).map(([id, g]) => ({ id, label: `${g.name}(${g.serials.length} 台)` })))
+const groupOptions = computed(() => Object.entries(tasks.groups).map(([id, g]) => ({ id, label: t('tasks.editor.groupOption', { name: g.name, n: g.serials.length }, g.serials.length) })))
 const groupMissing = computed(() => draft.targetKind === 'group' && draft.groupId !== '' && !(draft.groupId in tasks.groups))
 
 const deviceChoices = computed(() => {
@@ -148,20 +150,20 @@ function toggleDevice(serial: string, on: boolean): void {
 const argsError = computed(() => {
   try {
     const value: unknown = JSON.parse(draft.args.trim() === '' ? '{}' : draft.args)
-    return value && typeof value === 'object' && !Array.isArray(value) ? '' : '必须是 JSON 对象'
+    return value && typeof value === 'object' && !Array.isArray(value) ? '' : t('tasks.editor.argsNotObject')
   } catch {
-    return '不是合法的 JSON'
+    return t('tasks.editor.argsInvalid')
   }
 })
 
 /* ---- schedule ---- */
 
-const kinds: { key: TaskScheduleKind; label: string; icon: string }[] = [
-  { key: 'manual', label: '手动', icon: 'touch_app' },
-  { key: 'once', label: '一次', icon: 'event' },
-  { key: 'interval', label: '间隔', icon: 'update' },
-  { key: 'daily', label: '每天', icon: 'today' }
-]
+const kinds = computed<{ key: TaskScheduleKind; label: string; icon: string }[]>(() => [
+  { key: 'manual', label: t('tasks.editor.kindManual'), icon: 'touch_app' },
+  { key: 'once', label: t('tasks.editor.kindOnce'), icon: 'event' },
+  { key: 'interval', label: t('tasks.editor.kindInterval'), icon: 'update' },
+  { key: 'daily', label: t('tasks.editor.kindDaily'), icon: 'today' }
+])
 
 function scheduleOf(): TaskSchedule {
   switch (draft.kind) {
@@ -183,7 +185,7 @@ function pickKind(kind: TaskScheduleKind): void {
 
 const preview = computed(() => upcomingRuns(scheduleOf(), new Date(), 3))
 const previewNote = computed(() =>
-  draft.kind === 'interval' && draft.enabled ? '保存后立即开始第一次运行,之后每隔设定的时间运行一次' : ''
+  draft.kind === 'interval' && draft.enabled ? t('tasks.editor.intervalNote') : ''
 )
 
 /* ---- saving ---- */
@@ -195,7 +197,7 @@ function toInput(): TaskInput {
     project: draft.project,
     entry: draft.entry,
     args: draft.args,
-    target: draft.targetKind === 'group' ? { kind: 'group', groupId: draft.groupId } : { kind: 'devices', serials: draft.serials },
+    target: draft.targetKind === 'group' ? { kind: 'group', groupId: draft.groupId } : { kind: 'devices', serials: [...draft.serials] },
     schedule: scheduleOf(),
     timeoutSeconds: draft.timeout,
     retries: draft.retries
@@ -205,7 +207,7 @@ function toInput(): TaskInput {
 async function save(run: boolean): Promise<void> {
   error.value = ''
   if (argsError.value) {
-    error.value = `运行参数${argsError.value}`
+    error.value = t('tasks.editor.argsError', { error: argsError.value })
     return
   }
   saving.value = true
@@ -224,7 +226,7 @@ async function save(run: boolean): Promise<void> {
 async function remove(): Promise<void> {
   if (!props.taskId) return
   const name = tasks.tasksById.get(props.taskId)?.name ?? ''
-  if (!(await ui.confirm('删除任务', `删除「${name}」会停止它正在进行的运行,并清除它的运行记录和历史。`))) return
+  if (!(await ui.confirm(t('tasks.editor.deleteTitle'), t('tasks.editor.deleteMessage', { name })))) return
   if (await tasks.remove(props.taskId)) emit('close')
 }
 
@@ -260,7 +262,7 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
     :class="open ? 'translate-x-0' : 'translate-x-full'"
   >
     <div class="flex h-14 shrink-0 items-center justify-between border-b border-white/5 px-5">
-      <h2 class="truncate text-sm font-bold text-white">{{ taskId ? `编辑任务 · ${tasks.tasksById.get(taskId)?.name ?? ''}` : '新建任务' }}</h2>
+      <h2 class="truncate text-sm font-bold text-white">{{ taskId ? t('tasks.editor.editTitle', { name: tasks.tasksById.get(taskId)?.name ?? '' }) : t('tasks.editor.newTitle') }}</h2>
       <button class="rounded p-1 text-slate-400 transition-colors hover:bg-white/10 hover:text-white" @click="emit('close')">
         <span class="material-symbols-outlined text-xl">close</span>
       </button>
@@ -268,42 +270,42 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
 
     <div class="custom-scrollbar flex-1 space-y-6 overflow-y-auto p-5">
       <section class="space-y-3">
-        <h3 :class="sectionTitle"><span :class="stepBadge">1</span>脚本与参数</h3>
+        <h3 :class="sectionTitle"><span :class="stepBadge">1</span>{{ t('tasks.editor.stepScript') }}</h3>
         <label class="block">
-          <span class="mb-1 block text-xs text-slate-400">任务名称</span>
-          <input v-model="draft.name" :class="inputClass" placeholder="例如:自动获客拓客 v2.1" maxlength="60" type="text" />
+          <span class="mb-1 block text-xs text-slate-400">{{ t('tasks.editor.name') }}</span>
+          <input v-model="draft.name" :class="inputClass" :placeholder="t('tasks.editor.namePlaceholder')" maxlength="60" type="text" />
         </label>
         <div class="grid grid-cols-[1fr_1fr] gap-3">
           <label class="block">
             <span class="mb-1 flex items-center justify-between text-xs text-slate-400">
-              脚本工程
-              <button type="button" class="text-[11px] text-blue-400 hover:underline" @click="openScripts">打开脚本库</button>
+              {{ t('tasks.editor.project') }}
+              <button type="button" class="text-[11px] text-blue-400 hover:underline" @click="openScripts">{{ t('tasks.editor.openScripts') }}</button>
             </span>
             <select v-model="draft.project" :class="inputClass">
-              <option v-if="!projectOptions.length" value="">脚本库里还没有工程</option>
+              <option v-if="!projectOptions.length" value="">{{ t('tasks.editor.noProjects') }}</option>
               <option v-for="name in projectOptions" :key="name" :value="name">
-                {{ name }}{{ projects.some((p) => p.name === name) ? '' : '(已不存在)' }}
+                {{ name }}{{ projects.some((p) => p.name === name) ? '' : t('tasks.editor.projectGone') }}
               </option>
             </select>
           </label>
           <label class="block">
-            <span class="mb-1 block text-xs text-slate-400">入口文件</span>
+            <span class="mb-1 block text-xs text-slate-400">{{ t('tasks.editor.entry') }}</span>
             <select v-model="draft.entry" :class="[inputClass, 'font-code text-xs']">
-              <option v-if="!entryOptions.length" value="">没有 .js 文件</option>
+              <option v-if="!entryOptions.length" value="">{{ t('tasks.editor.noEntries') }}</option>
               <option v-for="file in entryOptions" :key="file" :value="file">
-                {{ file }}{{ entries.includes(file) ? '' : '(文件不存在)' }}
+                {{ file }}{{ entries.includes(file) ? '' : t('tasks.editor.fileGone') }}
               </option>
             </select>
           </label>
         </div>
         <div>
           <div class="mb-1 flex items-center justify-between text-xs text-slate-400">
-            <span>运行参数(JSON 对象,脚本启动时读取)</span>
+            <span>{{ t('tasks.editor.args') }}</span>
             <span v-if="argsError" class="flex items-center gap-1 font-bold text-red-400">
               <span class="material-symbols-outlined text-sm">error</span>{{ argsError }}
             </span>
             <span v-else class="flex items-center gap-1 font-bold text-emerald-400">
-              <span class="material-symbols-outlined text-sm">check_circle</span>格式正确
+              <span class="material-symbols-outlined text-sm">check_circle</span>{{ t('tasks.editor.argsOk') }}
             </span>
           </div>
           <textarea
@@ -317,25 +319,25 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
       </section>
 
       <section class="space-y-3">
-        <h3 :class="sectionTitle"><span :class="stepBadge">2</span>目标设备</h3>
+        <h3 :class="sectionTitle"><span :class="stepBadge">2</span>{{ t('tasks.editor.stepTarget') }}</h3>
         <div class="grid grid-cols-2 gap-1 rounded-lg bg-white/5 p-1 text-xs font-bold">
           <button :class="segClass(draft.targetKind === 'group')" @click="draft.targetKind = 'group'">
-            <span class="material-symbols-outlined text-sm">folder</span>设备分组
+            <span class="material-symbols-outlined text-sm">folder</span>{{ t('tasks.editor.targetGroup') }}
           </button>
           <button :class="segClass(draft.targetKind === 'devices')" @click="draft.targetKind = 'devices'">
-            <span class="material-symbols-outlined text-sm">checklist</span>指定设备
+            <span class="material-symbols-outlined text-sm">checklist</span>{{ t('tasks.editor.targetDevices') }}
           </button>
         </div>
 
         <template v-if="draft.targetKind === 'group'">
           <select v-model="draft.groupId" :class="inputClass">
-            <option v-if="!groupOptions.length" value="">还没有设备分组</option>
-            <option v-if="groupMissing" :value="draft.groupId">(分组已不存在)</option>
+            <option v-if="!groupOptions.length" value="">{{ t('tasks.editor.noGroups') }}</option>
+            <option v-if="groupMissing" :value="draft.groupId">{{ t('tasks.editor.groupGone') }}</option>
             <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.label }}</option>
           </select>
           <p class="flex items-center gap-1 text-[11px] text-slate-500">
             <span class="material-symbols-outlined text-sm text-emerald-400">check_circle</span>
-            分组成员变化会自动生效;定时触发时只有在线的设备会运行
+            {{ t('tasks.editor.groupNote') }}
           </p>
         </template>
 
@@ -343,8 +345,8 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
           <div class="overflow-hidden rounded-lg border border-white/10 bg-white/5">
             <div class="flex items-center gap-2 border-b border-white/5 px-3 py-2">
               <span class="material-symbols-outlined text-base text-slate-500">search</span>
-              <input v-model="deviceQuery" class="min-w-0 flex-1 bg-transparent text-xs outline-none" placeholder="搜索机型、序列号、编号" />
-              <span class="shrink-0 font-code text-[11px] text-slate-400">已选 {{ draft.serials.length }}</span>
+              <input v-model="deviceQuery" class="min-w-0 flex-1 bg-transparent text-xs outline-none" :placeholder="t('tasks.editor.deviceSearch')" />
+              <span class="shrink-0 font-code text-[11px] text-slate-400">{{ t('tasks.editor.selectedCount', { n: draft.serials.length }) }}</span>
             </div>
             <div class="custom-scrollbar max-h-44 overflow-y-auto">
               <label
@@ -362,24 +364,24 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
                 <span class="min-w-0 flex-1 truncate text-slate-200">{{ d.model || d.serial }}</span>
                 <span class="shrink-0 font-code text-[10px] text-slate-500">#{{ d.number }}</span>
               </label>
-              <p v-if="!deviceChoices.length" class="px-3 py-4 text-center text-xs text-slate-500">没有匹配的设备</p>
+              <p v-if="!deviceChoices.length" class="px-3 py-4 text-center text-xs text-slate-500">{{ t('tasks.editor.noMatch') }}</p>
             </div>
           </div>
         </template>
       </section>
 
       <section class="space-y-3">
-        <h3 :class="sectionTitle"><span :class="stepBadge">3</span>调度方式</h3>
+        <h3 :class="sectionTitle"><span :class="stepBadge">3</span>{{ t('tasks.editor.stepSchedule') }}</h3>
         <div class="grid grid-cols-4 gap-1 rounded-lg bg-white/5 p-1 text-xs font-bold">
           <button v-for="k in kinds" :key="k.key" :class="segClass(draft.kind === k.key)" @click="pickKind(k.key)">
             <span class="material-symbols-outlined text-sm">{{ k.icon }}</span>{{ k.label }}
           </button>
         </div>
 
-        <p v-if="draft.kind === 'manual'" class="text-xs text-slate-500">只在点击「立即运行」时执行。</p>
+        <p v-if="draft.kind === 'manual'" class="text-xs text-slate-500">{{ t('tasks.editor.manualNote') }}</p>
         <template v-else>
           <label class="flex cursor-pointer items-center justify-between rounded-lg border border-white/5 bg-white/[0.03] px-3 py-2 text-xs">
-            <span class="text-slate-300">启用定时</span>
+            <span class="text-slate-300">{{ t('tasks.editor.enableSchedule') }}</span>
             <button
               type="button"
               class="relative h-4 w-7 shrink-0 rounded-full transition-colors"
@@ -390,11 +392,11 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
             </button>
           </label>
           <label v-if="draft.kind === 'once'" class="block">
-            <span class="mb-1 block text-xs text-slate-400">执行时间</span>
+            <span class="mb-1 block text-xs text-slate-400">{{ t('tasks.editor.at') }}</span>
             <input v-model="draft.at" type="datetime-local" :class="inputClass" />
           </label>
           <label v-else-if="draft.kind === 'interval'" class="block">
-            <span class="mb-1 block text-xs text-slate-400">每隔(分钟)</span>
+            <span class="mb-1 block text-xs text-slate-400">{{ t('tasks.editor.every') }}</span>
             <div class="flex items-center gap-2">
               <input v-model.number="draft.every" type="number" min="1" :class="inputClass" />
               <button
@@ -409,7 +411,7 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
             </div>
           </label>
           <label v-else class="block">
-            <span class="mb-1 block text-xs text-slate-400">每天执行时间</span>
+            <span class="mb-1 block text-xs text-slate-400">{{ t('tasks.editor.dailyTime') }}</span>
             <input v-model="draft.time" type="time" :class="inputClass" />
           </label>
         </template>
@@ -417,11 +419,11 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
         <div class="rounded-lg border border-white/5 bg-white/[0.03] p-3">
           <p v-if="!preview.length" class="flex items-center gap-1.5 text-[11px] text-slate-500">
             <span class="material-symbols-outlined text-sm">event_busy</span>
-            {{ draft.kind === 'manual' ? '手动任务没有定时计划' : draft.enabled ? '请填写有效的时间' : '定时未启用,不会自动运行' }}
+            {{ draft.kind === 'manual' ? t('tasks.editor.previewManual') : draft.enabled ? t('tasks.editor.previewInvalid') : t('tasks.editor.previewDisabled') }}
           </p>
           <template v-else>
             <p class="mb-2 flex items-center gap-1.5 text-[11px] font-bold text-slate-400">
-              <span class="material-symbols-outlined text-sm text-blue-400">event_upcoming</span>接下来的运行时间
+              <span class="material-symbols-outlined text-sm text-blue-400">event_upcoming</span>{{ t('tasks.editor.upcoming') }}
             </p>
             <div class="space-y-1">
               <div v-for="(d, i) in preview" :key="d.getTime()" class="flex items-center gap-2 font-code text-xs" :class="i ? 'text-slate-500' : 'text-slate-200'">
@@ -434,33 +436,31 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
       </section>
 
       <section class="space-y-3">
-        <h3 :class="sectionTitle"><span :class="stepBadge">4</span>执行策略</h3>
+        <h3 :class="sectionTitle"><span :class="stepBadge">4</span>{{ t('tasks.editor.stepPolicy') }}</h3>
         <div class="grid grid-cols-2 gap-3">
           <label class="block">
-            <span class="mb-1 block text-xs text-slate-400">单设备超时</span>
+            <span class="mb-1 block text-xs text-slate-400">{{ t('tasks.editor.timeout') }}</span>
             <select v-model.number="draft.timeout" :class="inputClass">
-              <option :value="0">不限制</option>
-              <option :value="300">5 分钟</option>
-              <option :value="900">15 分钟</option>
-              <option :value="1800">30 分钟</option>
-              <option :value="3600">1 小时</option>
-              <option :value="10800">3 小时</option>
+              <option :value="0">{{ t('tasks.editor.timeoutNone') }}</option>
+              <option :value="300">{{ t('tasks.editor.timeoutMinutes', { n: 5 }) }}</option>
+              <option :value="900">{{ t('tasks.editor.timeoutMinutes', { n: 15 }) }}</option>
+              <option :value="1800">{{ t('tasks.editor.timeoutMinutes', { n: 30 }) }}</option>
+              <option :value="3600">{{ t('tasks.editor.timeoutHours', { n: 1 }, 1) }}</option>
+              <option :value="10800">{{ t('tasks.editor.timeoutHours', { n: 3 }, 3) }}</option>
             </select>
           </label>
           <label class="block">
-            <span class="mb-1 block text-xs text-slate-400">失败后自动重试</span>
+            <span class="mb-1 block text-xs text-slate-400">{{ t('tasks.editor.retries') }}</span>
             <select v-model.number="draft.retries" :class="inputClass">
-              <option :value="0">不重试</option>
-              <option :value="1">重试 1 次</option>
-              <option :value="2">重试 2 次</option>
-              <option :value="3">重试 3 次</option>
+              <option :value="0">{{ t('tasks.editor.noRetry') }}</option>
+              <option v-for="n in [1, 2, 3]" :key="n" :value="n">{{ t('tasks.editor.retryTimes', { n }, n) }}</option>
             </select>
           </label>
         </div>
         <ul class="list-disc space-y-1 rounded-lg border border-white/5 bg-white/[0.03] py-3 pr-3 pl-7 text-[11px] leading-relaxed text-slate-500">
-          <li>设备上该任务还在运行时不会重复启动</li>
-          <li>定时触发时跳过离线设备</li>
-          <li>运行中设备掉线会直接标记失败</li>
+          <li>{{ t('tasks.editor.policy1') }}</li>
+          <li>{{ t('tasks.editor.policy2') }}</li>
+          <li>{{ t('tasks.editor.policy3') }}</li>
         </ul>
       </section>
     </div>
@@ -474,26 +474,26 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
         class="flex items-center gap-1 rounded-lg px-3 py-2 text-xs font-bold text-red-400 transition-colors hover:bg-red-500/10"
         @click="remove"
       >
-        <span class="material-symbols-outlined text-base">delete</span>删除
+        <span class="material-symbols-outlined text-base">delete</span>{{ t('common.delete') }}
       </button>
       <span v-else></span>
       <div class="flex items-center gap-2">
         <button class="rounded-lg border border-white/10 px-4 py-2 text-xs font-bold text-slate-300 transition-colors hover:bg-white/5" @click="emit('close')">
-          取消
+          {{ t('common.cancel') }}
         </button>
         <button
           class="rounded-lg border border-primary/40 bg-primary/10 px-4 py-2 text-xs font-bold text-blue-300 transition-colors hover:bg-primary/20 disabled:opacity-50"
           :disabled="saving"
           @click="save(false)"
         >
-          保存
+          {{ t('common.save') }}
         </button>
         <button
           class="flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-xs font-bold text-white shadow-lg shadow-primary/20 transition-colors hover:bg-blue-700 disabled:opacity-50"
           :disabled="saving"
           @click="save(true)"
         >
-          <span class="material-symbols-outlined text-base">play_arrow</span>保存并运行
+          <span class="material-symbols-outlined text-base">play_arrow</span>{{ t('tasks.editor.saveAndRun') }}
         </button>
       </div>
     </div>

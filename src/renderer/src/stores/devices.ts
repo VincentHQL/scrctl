@@ -90,7 +90,9 @@ export const useDevicesStore = defineStore('devices', () => {
 
   /** Forgets a device that is not connected. */
   function forget(serial: string): boolean {
-    if (live.value[serial]) return false
+    // adb still lists a device stuck in the "offline" state; that one is not connected, so it can be forgotten
+    const info = live.value[serial]
+    if (info && info.state !== 'offline') return false
     delete known.value[serial]
     saveJson(KNOWN_KEY, known.value)
     return true

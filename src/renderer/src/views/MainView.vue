@@ -7,6 +7,7 @@ import PromptDialog from '@/components/PromptDialog.vue'
 import SettingsDialog from '@/components/SettingsDialog.vue'
 import Sidebar from '@/components/Sidebar.vue'
 import StatusBar from '@/components/StatusBar.vue'
+import StreamSettingsDialog from '@/components/StreamSettingsDialog.vue'
 import Toolbar from '@/components/Toolbar.vue'
 import { useDevicesStore } from '@/stores/devices'
 import { useGroupsStore } from '@/stores/groups'
@@ -40,6 +41,7 @@ onMounted(async () => {
     <AddDeviceDialog />
     <PromptDialog />
     <DeviceInfoDialog />
+    <StreamSettingsDialog />
     <SettingsDialog />
   </div>
 </template>

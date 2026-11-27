@@ -10,7 +10,7 @@ import type {
   ProbeResult
 } from '../shared/types'
 import { MAX_CONCURRENT_ADB_JOBS } from '../shared/types'
-import { ADB_SERVER_PORT, runAdb, runAdbShell, trackDevices, type AdbListEntry } from './adb'
+import { adbServer, adbServerReachable, runAdb, runAdbShell, trackDevices, type AdbListEntry } from './adb'
 import { TaskQueue } from './queue'
 
 /** host or host:port, no spaces / shell metacharacters */
@@ -43,6 +43,7 @@ export class DeviceManager extends EventEmitter {
   private readonly propQueue = new TaskQueue(MAX_CONCURRENT_ADB_JOBS)
   private stopTracking: (() => void) | null = null
   private emitTimer: NodeJS.Timeout | null = null
+  private listLoaded = false
 
   start(): void {
     this.stopTracking = trackDevices((entries) => this.update(entries))
@@ -51,6 +52,15 @@ export class DeviceManager extends EventEmitter {
   stop(): void {
     this.stopTracking?.()
     this.stopTracking = null
+  }
+
+  /** Follows a different adb server: forgets the devices of the old one and tracks the new one. */
+  restart(): void {
+    this.stop()
+    this.props.clear()
+    this.devices = new Map()
+    this.scheduleEmit()
+    this.start()
   }
 
   list(): DeviceInfo[] {
@@ -114,8 +124,8 @@ export class DeviceManager extends EventEmitter {
   }
 
   async adbStatus(): Promise<AdbStatus> {
-    const probe = await this.probe('127.0.0.1', ADB_SERVER_PORT)
-    return { running: probe.ok, port: ADB_SERVER_PORT }
+    const server = adbServer()
+    return { running: await adbServerReachable(), host: server.host, port: server.port, remote: !server.local }
   }
 
   private update(entries: AdbListEntry[]): void {
@@ -136,6 +146,11 @@ export class DeviceManager extends EventEmitter {
     }
     this.devices = next
     this.scheduleEmit()
+    if (!this.listLoaded) {
+      // the first list from adb: until now the device list is empty for everyone, not offline
+      this.listLoaded = true
+      this.emit('loaded')
+    }
   }
 
   private loadProps(serial: string): void {

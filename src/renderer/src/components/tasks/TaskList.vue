@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { scheduleText } from '@shared/schedule'
 import { isTaskRunActive, type TaskView } from '@shared/types'
 import { whenText } from '@/services/taskFormat'
@@ -8,15 +9,16 @@ import { useTasksStore } from '@/stores/tasks'
 const selectedId = defineModel<string | null>('selectedId', { required: true })
 defineEmits<{ edit: [id: string] }>()
 
+const { t } = useI18n()
 const tasks = useTasksStore()
 
 type Filter = 'all' | 'running' | 'scheduled' | 'manual'
-const filters: { key: Filter; label: string }[] = [
-  { key: 'all', label: '全部' },
-  { key: 'running', label: '运行中' },
-  { key: 'scheduled', label: '定时' },
-  { key: 'manual', label: '手动' }
-]
+const filters = computed<{ key: Filter; label: string }[]>(() => [
+  { key: 'all', label: t('tasks.list.all') },
+  { key: 'running', label: t('tasks.runState.running') },
+  { key: 'scheduled', label: t('tasks.trigger.schedule') },
+  { key: 'manual', label: t('tasks.trigger.manual') }
+])
 const filter = ref<Filter>('all')
 const query = ref('')
 
@@ -32,9 +34,11 @@ const visible = computed(() => {
 })
 
 function targetText(task: TaskView): string {
-  if (task.target.kind === 'devices') return `指定设备 · ${task.target.serials.length} 台`
+  if (task.target.kind === 'devices') {
+    return t('tasks.detail.targetDevices', { n: task.target.serials.length }, task.target.serials.length)
+  }
   const group = tasks.groups[task.target.groupId]
-  return group ? `${group.name} · ${group.serials.length} 台` : '分组已不存在'
+  return group ? t('tasks.detail.targetGroup', { name: group.name, n: group.serials.length }, group.serials.length) : t('tasks.config.groupGone')
 }
 
 function progress(task: TaskView): { active: number; done: number; total: number; failed: number } {
@@ -66,7 +70,7 @@ function toggle(task: TaskView): void {
         <input
           v-model="query"
           class="w-full rounded-lg border border-white/10 bg-white/5 py-1.5 pr-3 pl-8 text-xs outline-none transition-all focus:bg-white/10 focus:ring-1 focus:ring-primary"
-          placeholder="搜索任务名称、脚本..."
+          :placeholder="t('tasks.list.search')"
           type="text"
         />
       </div>
@@ -103,15 +107,15 @@ function toggle(task: TaskView): void {
             <button
               v-if="progress(task).active"
               class="rounded p-1 text-red-400 hover:bg-red-500/10"
-              title="停止"
+              :title="t('tasks.runs.stop')"
               @click.stop="tasks.stop(task.id)"
             >
               <span class="material-symbols-outlined text-base">stop</span>
             </button>
-            <button v-else class="rounded p-1 text-emerald-400 hover:bg-emerald-500/10" title="立即运行" @click.stop="tasks.run(task.id)">
+            <button v-else class="rounded p-1 text-emerald-400 hover:bg-emerald-500/10" :title="t('tasks.detail.runNow')" @click.stop="tasks.run(task.id)">
               <span class="material-symbols-outlined text-base">play_arrow</span>
             </button>
-            <button class="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white" title="编辑" @click.stop="$emit('edit', task.id)">
+            <button class="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white" :title="t('tasks.list.edit')" @click.stop="$emit('edit', task.id)">
               <span class="material-symbols-outlined text-base">edit</span>
             </button>
           </div>
@@ -137,7 +141,7 @@ function toggle(task: TaskView): void {
             v-if="task.schedule.kind !== 'manual'"
             class="relative h-4 w-7 shrink-0 rounded-full transition-colors"
             :class="task.schedule.enabled ? 'bg-primary' : 'bg-white/15'"
-            :title="task.schedule.enabled ? '定时已开启,点击关闭' : '定时已关闭,点击开启'"
+            :title="task.schedule.enabled ? t('tasks.list.scheduleOnTitle') : t('tasks.list.scheduleOffTitle')"
             @click.stop="toggle(task)"
           >
             <span
@@ -153,7 +157,7 @@ function toggle(task: TaskView): void {
 
         <div v-if="progress(task).total" class="mt-2.5">
           <div class="mb-1 flex justify-between text-[10px] text-slate-500">
-            <span>{{ progress(task).active ? `${progress(task).active} 台运行中` : '上次运行' }}</span>
+            <span>{{ progress(task).active ? t('tasks.detail.runningCount', { n: progress(task).active }, progress(task).active) : t('tasks.list.lastRun') }}</span>
             <span class="font-code">{{ progress(task).done }}/{{ progress(task).total }}</span>
           </div>
           <div class="h-1 overflow-hidden rounded-full bg-white/10">
@@ -166,18 +170,18 @@ function toggle(task: TaskView): void {
         </div>
 
         <div class="mt-2 text-[10px] text-slate-600">
-          <template v-if="task.nextRunAt">下次 {{ whenText(new Date(task.nextRunAt)) }}</template>
-          <template v-else-if="task.schedule.kind !== 'manual'">{{ task.schedule.enabled ? '已执行完毕' : '定时已关闭' }}</template>
+          <template v-if="task.nextRunAt">{{ t('tasks.detail.next') }} {{ whenText(new Date(task.nextRunAt)) }}</template>
+          <template v-else-if="task.schedule.kind !== 'manual'">{{ task.schedule.enabled ? t('tasks.list.finished') : t('tasks.list.scheduleOff') }}</template>
         </div>
       </div>
 
-      <p v-if="!visible.length && tasks.tasks.length" class="px-2 py-8 text-center text-xs text-slate-600">没有符合条件的任务</p>
-      <p v-else-if="!tasks.tasks.length" class="px-2 py-8 text-center text-xs text-slate-600">还没有任务</p>
+      <p v-if="!visible.length && tasks.tasks.length" class="px-2 py-8 text-center text-xs text-slate-600">{{ t('tasks.list.noMatch') }}</p>
+      <p v-else-if="!tasks.tasks.length" class="px-2 py-8 text-center text-xs text-slate-600">{{ t('tasks.list.none') }}</p>
     </div>
 
     <div class="border-t border-white/5 p-3 text-[10px] leading-relaxed text-slate-500">
       <span class="material-symbols-outlined mr-0.5 align-middle text-xs">info</span>
-      同时最多运行 {{ tasks.snapshot.maxConcurrent }} 台,超出的设备显示「排队中」,不是卡住。
+      {{ t('tasks.list.concurrency', { n: tasks.snapshot.maxConcurrent }, tasks.snapshot.maxConcurrent) }}
     </div>
   </aside>
 </template>

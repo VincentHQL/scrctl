@@ -155,6 +155,23 @@ test('a finished batch is recorded in the history with its counts', async () => 
   assert.deepEqual([entry.total, entry.succeeded, entry.failed, entry.stopped], [3, 1, 1, 1])
 })
 
+test('a second task on a device that already has an engine is skipped, and the device frees when it ends', async () => {
+  const { manager, runner } = make({ maxConcurrent: 8 })
+  const first = manager.save(input({ name: '甲' }))
+  const second = manager.save(input({ name: '乙' }))
+  await manager.run(first.id, { serials: ['a'] })
+  const blocked = await manager.run(second.id, { serials: ['a', 'b'] })
+  assert.deepEqual(blocked.started, ['b'])
+  assert.equal(blocked.skipped[0]?.serial, 'a')
+  assert.match(blocked.skipped[0]?.reason ?? '', /已有脚本/)
+  assert.equal(runner.started.filter((serial) => serial === 'a').length, 1)
+
+  runner.finish('a')
+  await tick()
+  const after = await manager.run(second.id, { serials: ['a'] })
+  assert.deepEqual(after.started, ['a'])
+})
+
 test('devices that already run the task are skipped; running it again with all busy is an error', async () => {
   const { manager } = make({ maxConcurrent: 8 })
   const task = manager.save(input())
@@ -354,6 +371,29 @@ test('the scheduler starts due tasks on their online devices only', async () => 
   await tick()
   assert.equal(runner.started.length, 2)
   assert.equal(manager.snapshot().tasks[0].id, task.id)
+})
+
+test('due schedules wait for the first device list instead of being used up at startup', async () => {
+  let online: string[] = []
+  const { manager, runner } = make({
+    maxConcurrent: 8,
+    waitForDevices: true,
+    now: () => new Date(2026, 10, 27, 10, 1),
+    listOnline: async () => online
+  })
+  manager.save(input({ schedule: { kind: 'once', enabled: true, at: '2026-11-27T10:00' } }))
+
+  // the list is not known yet: nothing is skipped, the trigger stays
+  await manager.checkSchedules()
+  assert.equal(manager.snapshot().tasks[0].schedule.enabled, true)
+  assert.deepEqual(manager.snapshot().history, [])
+  assert.deepEqual(runner.started, [])
+
+  online = ['a']
+  manager.markDevicesLoaded()
+  await tick()
+  assert.deepEqual(runner.started, ['a'])
+  assert.equal(manager.snapshot().tasks[0].schedule.enabled, false)
 })
 
 test('a once task turns its schedule off after it was started', async () => {

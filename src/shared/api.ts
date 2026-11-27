@@ -1,3 +1,7 @@
+import type { AdbConfig, AdbConfigResult, AdbInfo, AdbTestOutcome } from './adb'
+import type { Locale } from './i18n'
+import type { EncoderReport } from './encoders'
+import type { StreamOptions } from './stream'
 import type {
   AdbStatus,
   AppPage,
@@ -20,6 +24,7 @@ import type {
   TaskGroupInfo,
   TaskInput,
   TaskLogEvent,
+  TaskLogLevel,
   TaskLogLine,
   TaskSnapshot,
   TaskStartResult
@@ -45,12 +50,18 @@ export interface ScrctlApi {
     /** Devices announcing wireless debugging on the local network (mDNS) */
     discover(): Promise<DiscoveredService[]>
     adbStatus(): Promise<AdbStatus>
+    /**
+     * Video encoders of the online devices (only `serials` when given), queried like
+     * `scrcpy --list-encoders`.
+     */
+    listEncoders(serials?: string[], force?: boolean): Promise<EncoderReport[]>
     batch(req: BatchRequest): Promise<BatchResult>
     onBatchProgress(cb: (p: BatchProgress) => void): Unsubscribe
   }
 
   stream: {
-    start(serial: string, profile: StreamProfile): Promise<void>
+    /** `options` come from the stream settings, see resolveStreamOptions */
+    start(serial: string, profile: StreamProfile, options?: StreamOptions): Promise<void>
     stop(serial: string, profile: StreamProfile): Promise<void>
     /** hint that the tile is (not) inside the viewport; hidden streams are not forwarded */
     setVisible(serial: string, profile: StreamProfile, visible: boolean): Promise<void>
@@ -77,6 +88,15 @@ export interface ScrctlApi {
   }
 
   scripts: {
+    /** The workspace folder that holds the projects; null until the user has chosen one. */
+    workspace(): Promise<string | null>
+    /** Asks for a folder; null when the dialog is cancelled. Nothing changes until `setWorkspace`. */
+    pickWorkspace(): Promise<string | null>
+    /** Makes a folder returned by `pickWorkspace` the workspace; rejects with a readable message when unusable. */
+    setWorkspace(path: string): Promise<void>
+    /** Fires in every window when the workspace changes. */
+    onWorkspaceChange(cb: (path: string | null) => void): Unsubscribe
+    /** The projects of the workspace: first-level folders with a `project.json`. Rejects while there is no workspace. */
     list(): Promise<ScriptProject[]>
     tree(project: string): Promise<ScriptNode[]>
     read(project: string, file: string): Promise<string>
@@ -96,6 +116,23 @@ export interface ScrctlApi {
     importFiles(project: string): Promise<ScriptImportResult | null>
     /** Asks for a destination folder and writes the project there; resolves to the new path, or null if cancelled. */
     exportProject(name: string): Promise<string | null>
+    /** Runs `entry` of `project` on `serial` with the script engine. Logs arrive through `onTestLog`. */
+    runTest(request: { project: string; entry: string; serial: string }): Promise<{ ok: boolean; result: string }>
+    /** Stops the test run started by `runTest`. */
+    stopTest(): Promise<void>
+    onTestLog(cb: (event: { level: TaskLogLevel; text: string }) => void): Unsubscribe
+  }
+
+  /** An interactive `adb shell` on a device; a window has one session, opening another closes the first. */
+  terminal: {
+    /** Resolves to the session id; rejects with a readable message when the device is missing or not online. */
+    open(serial: string, cols: number, rows: number): Promise<number>
+    write(id: number, data: string): void
+    resize(id: number, cols: number, rows: number): void
+    close(id: number): void
+    onData(cb: (event: { id: number; data: string }) => void): Unsubscribe
+    /** The shell ended on its own (device unplugged, `exit` typed ...). */
+    onExit(cb: (event: { id: number; code: number | null }) => void): Unsubscribe
   }
 
   /** The task engine lives in the main process; every window mirrors its snapshot. */
@@ -131,6 +168,22 @@ export interface ScrctlApi {
 
   dialogs: {
     pickFile(options: { title?: string; filters?: { name: string; extensions: string[] }[] }): Promise<string | null>
+  }
+
+  adb: {
+    /** the saved adb settings and what they resolve to (executable, server) */
+    get(): Promise<{ config: AdbConfig; info: AdbInfo }>
+    /** saves and applies the settings: the main process reconnects to the (new) adb server and the running streams restart */
+    set(config: AdbConfig): Promise<AdbConfigResult>
+    /** checks an adb server and executable without saving anything */
+    test(config: AdbConfig): Promise<AdbTestOutcome>
+    /** `adb kill-server` + `start-server`; false for a server on another machine */
+    restartServer(): Promise<boolean>
+  }
+
+  i18n: {
+    /** tells the main process which language the windows use, for native dialogs, window titles and task messages */
+    setLocale(locale: Locale): Promise<void>
   }
 
   appearance: {

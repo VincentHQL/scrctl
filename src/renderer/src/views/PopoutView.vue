@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { ControlEvent, StreamEvent, StreamPacket } from '@shared/types'
 import { H264Decoder } from '@/services/h264'
-import { openStream, type StreamHandle } from '@/services/streams'
+import { openStream, streamOptionsFor, type StreamHandle } from '@/services/streams'
+import { useSettingsStore } from '@/stores/settings'
 
 const props = defineProps<{ serial: string }>()
 
+const { t } = useI18n()
+const settings = useSettingsStore()
 const canvas = ref<HTMLCanvasElement | null>(null)
 const status = ref<'connecting' | 'live' | 'error'>('connecting')
 const message = ref('')
@@ -14,6 +18,11 @@ const deviceName = ref('')
 let handle: StreamHandle | null = null
 let decoder: H264Decoder | null = null
 let lastMove = 0
+
+// frame rate overlay: frames painted during the last full second
+const fps = ref(0)
+let fpsFrames = 0
+let fpsTimer: ReturnType<typeof setInterval> | null = null
 
 /**
  * The window matches the picture to within a few pixels (rounding), so the canvas fills the area with no
@@ -113,6 +122,7 @@ function draw(frame: VideoFrame): void {
     }
     el.getContext('2d')?.drawImage(frame, 0, 0)
     if (status.value !== 'live') status.value = 'live'
+    fpsFrames++
   }
   frame.close()
 }
@@ -131,7 +141,7 @@ function onEvent(e: StreamEvent): void {
   } else if (e.type === 'stopped') {
     if (status.value !== 'error') {
       status.value = 'error'
-      message.value = e.reason ?? '连接已断开'
+      message.value = e.reason ?? t('popout.disconnected')
     }
   }
 }
@@ -141,16 +151,23 @@ function connect(): void {
   decoder?.close()
   status.value = 'connecting'
   message.value = ''
-  // the pop-out window shows the real picture, so it uses the hardware decoder
-  decoder = new H264Decoder({ hardware: true, onFrame: draw })
+  // the pop-out window shows the real picture: the GPU decoder unless the settings say otherwise
+  decoder = new H264Decoder({ hardware: settings.settings.hardwareDecode, onFrame: draw })
   handle = openStream(props.serial, 'full', { onPacket, onEvent })
 }
+
+// the parameters of this device changed (its own, or the defaults it follows): reconnect with them
+watch(() => JSON.stringify(streamOptionsFor('full', props.serial)), connect)
 
 onMounted(() => {
   document.title = props.serial
   window.addEventListener('resize', onWindowResize)
   window.addEventListener('resize', onBallResize)
   wakeBall()
+  fpsTimer = setInterval(() => {
+    fps.value = fpsFrames
+    fpsFrames = 0
+  }, 1000)
   connect()
 })
 
@@ -158,6 +175,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onWindowResize)
   window.removeEventListener('resize', onBallResize)
   if (idleTimer) clearTimeout(idleTimer)
+  if (fpsTimer) clearInterval(fpsTimer)
   if (snapTimer) clearTimeout(snapTimer)
   handle?.close()
   decoder?.close()
@@ -292,14 +310,14 @@ function press(name: Extract<ControlEvent, { type: 'key' }>['key']): void {
   if (name === 'home' || name === 'back' || name === 'appSwitch') menuOpen.value = false
 }
 
-const buttons: { key: Extract<ControlEvent, { type: 'key' }>['key']; icon: string; title: string }[] = [
-  { key: 'back', icon: 'arrow_back', title: '返回' },
-  { key: 'home', icon: 'radio_button_unchecked', title: '主页' },
-  { key: 'appSwitch', icon: 'crop_square', title: '多任务' },
-  { key: 'volumeUp', icon: 'volume_up', title: '音量+' },
-  { key: 'volumeDown', icon: 'volume_down', title: '音量-' },
-  { key: 'power', icon: 'power_settings_new', title: '电源' }
-]
+const buttons = computed<{ key: Extract<ControlEvent, { type: 'key' }>['key']; icon: string; title: string }[]>(() => [
+  { key: 'back', icon: 'arrow_back', title: t('popout.back') },
+  { key: 'home', icon: 'radio_button_unchecked', title: t('popout.home') },
+  { key: 'appSwitch', icon: 'crop_square', title: t('popout.recents') },
+  { key: 'volumeUp', icon: 'volume_up', title: t('popout.volumeUp') },
+  { key: 'volumeDown', icon: 'volume_down', title: t('popout.volumeDown') },
+  { key: 'power', icon: 'power_settings_new', title: t('popout.power') }
+])
 </script>
 
 <template>
@@ -322,6 +340,12 @@ const buttons: { key: Extract<ControlEvent, { type: 'key' }>['key']; icon: strin
         @contextmenu.prevent="key('back')"
       ></canvas>
 
+      <span
+        v-if="settings.settings.showFps && status === 'live'"
+        class="pointer-events-none absolute top-1.5 right-2 rounded bg-black/60 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400"
+        >{{ fps }} FPS</span
+      >
+
       <div
         v-if="status !== 'live'"
         class="absolute inset-0 flex flex-col items-center justify-center gap-3 text-slate-400"
@@ -329,14 +353,14 @@ const buttons: { key: Extract<ControlEvent, { type: 'key' }>['key']; icon: strin
         <span class="material-symbols-outlined text-5xl text-slate-600">{{
           status === 'error' ? 'cloud_off' : 'smartphone'
         }}</span>
-        <p v-if="status === 'connecting'" class="text-sm">正在连接 {{ serial }} …</p>
+        <p v-if="status === 'connecting'" class="text-sm">{{ t('popout.connecting', { serial }) }}</p>
         <template v-else>
           <p class="max-w-xs px-4 text-center text-xs text-red-400">{{ message }}</p>
           <button
             class="rounded-md bg-primary px-4 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
             @click="connect"
           >
-            重新连接
+            {{ t('popout.reconnect') }}
           </button>
         </template>
       </div>

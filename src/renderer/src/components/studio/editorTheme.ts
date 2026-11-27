@@ -25,6 +25,7 @@ import {
   lineNumbers
 } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
+import { t } from '@/i18n'
 import type { ScriptProblem } from '@/stores/scripts'
 
 // colours and the font size come from CSS variables, so the editor follows the theme and the settings
@@ -85,7 +86,7 @@ const syntaxErrors = linter((view) => {
         from: node.from,
         to: Math.max(node.to, node.from + 1),
         severity: 'error',
-        message: '语法错误'
+        message: t('studio.syntaxError')
       })
     }
   })

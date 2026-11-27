@@ -26,12 +26,13 @@ const api: ScrctlApi = {
     probe: (host, port) => ipcRenderer.invoke(IPC.devicesProbe, host, port),
     discover: () => ipcRenderer.invoke(IPC.devicesDiscover),
     adbStatus: () => ipcRenderer.invoke(IPC.devicesAdbStatus),
+    listEncoders: (serials, force) => ipcRenderer.invoke(IPC.devicesListEncoders, serials, Boolean(force)),
     batch: (req) => ipcRenderer.invoke(IPC.devicesBatch, req),
     onBatchProgress: (cb) => subscribe(IPC.devicesBatchProgress, cb)
   },
 
   stream: {
-    start: (serial, profile) => ipcRenderer.invoke(IPC.streamStart, serial, profile),
+    start: (serial, profile, options) => ipcRenderer.invoke(IPC.streamStart, serial, profile, options),
     stop: (serial, profile) => ipcRenderer.invoke(IPC.streamStop, serial, profile),
     setVisible: (serial, profile, visible) =>
       ipcRenderer.invoke(IPC.streamVisible, serial, profile, visible),
@@ -49,6 +50,10 @@ const api: ScrctlApi = {
   },
 
   scripts: {
+    workspace: () => ipcRenderer.invoke(IPC.scriptsWorkspace),
+    pickWorkspace: () => ipcRenderer.invoke(IPC.scriptsPickWorkspace),
+    setWorkspace: (path) => ipcRenderer.invoke(IPC.scriptsSetWorkspace, path),
+    onWorkspaceChange: (cb) => subscribe(IPC.scriptsWorkspaceChanged, cb),
     list: () => ipcRenderer.invoke(IPC.scriptsList),
     tree: (project) => ipcRenderer.invoke(IPC.scriptsTree, project),
     read: (project, file) => ipcRenderer.invoke(IPC.scriptsRead, project, file),
@@ -63,7 +68,19 @@ const api: ScrctlApi = {
     duplicateProject: (name) => ipcRenderer.invoke(IPC.scriptsDuplicateProject, name),
     importProject: () => ipcRenderer.invoke(IPC.scriptsImportProject),
     importFiles: (project) => ipcRenderer.invoke(IPC.scriptsImportFiles, project),
-    exportProject: (name) => ipcRenderer.invoke(IPC.scriptsExportProject, name)
+    exportProject: (name) => ipcRenderer.invoke(IPC.scriptsExportProject, name),
+    runTest: (request) => ipcRenderer.invoke(IPC.scriptsRunTest, request),
+    stopTest: () => ipcRenderer.invoke(IPC.scriptsStopTest),
+    onTestLog: (cb) => subscribe(IPC.scriptsTestLog, cb)
+  },
+
+  terminal: {
+    open: (serial, cols, rows) => ipcRenderer.invoke(IPC.terminalOpen, serial, cols, rows),
+    write: (id, data) => ipcRenderer.send(IPC.terminalWrite, id, data),
+    resize: (id, cols, rows) => ipcRenderer.send(IPC.terminalResize, id, cols, rows),
+    close: (id) => ipcRenderer.send(IPC.terminalClose, id),
+    onData: (cb) => subscribe(IPC.terminalData, cb),
+    onExit: (cb) => subscribe(IPC.terminalExit, cb)
   },
 
   tasks: {
@@ -92,6 +109,17 @@ const api: ScrctlApi = {
 
   dialogs: {
     pickFile: (options) => ipcRenderer.invoke(IPC.dialogPickFile, options)
+  },
+
+  adb: {
+    get: () => ipcRenderer.invoke(IPC.adbGet),
+    set: (config) => ipcRenderer.invoke(IPC.adbSet, config),
+    test: (config) => ipcRenderer.invoke(IPC.adbTest, config),
+    restartServer: () => ipcRenderer.invoke(IPC.adbRestart)
+  },
+
+  i18n: {
+    setLocale: (locale) => ipcRenderer.invoke(IPC.i18nSetLocale, locale)
   },
 
   appearance: {

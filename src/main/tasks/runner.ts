@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n.ts'
 import type { TaskDef, TaskLogLevel, TaskRunnerInfo } from '../../shared/types'
 
 /** What a runner gets for one task on one device. */
@@ -27,14 +28,15 @@ export interface TaskRunOutcome {
 export interface TaskRunner {
   readonly info: TaskRunnerInfo
   run(ctx: TaskRunContext): Promise<TaskRunOutcome>
+  /** Resolves once every run started so far has ended, including the stop and cleanup on the device. */
+  settle?(): Promise<void>
 }
 
 /** Used until a script engine is wired in: starting a task is refused with a clear message. */
 export class UnavailableRunner implements TaskRunner {
-  readonly info: TaskRunnerInfo = {
-    available: false,
-    simulated: false,
-    message: '脚本引擎尚未接入,暂时无法在设备上运行脚本。任务可以先创建和保存。'
+  /** read when asked, so the message follows the language */
+  get info(): TaskRunnerInfo {
+    return { available: false, simulated: false, message: tr('runner.unavailable') }
   }
 
   run(): Promise<TaskRunOutcome> {
@@ -67,10 +69,8 @@ export interface MockRunnerOptions {
 
 /** Demo runner for `SCRCTL_MOCK=1`: shows progress and logs, nothing runs on a device. */
 export class MockRunner implements TaskRunner {
-  readonly info: TaskRunnerInfo = {
-    available: true,
-    simulated: true,
-    message: '演示模式:运行是模拟的,不会在设备上执行脚本。'
+  get info(): TaskRunnerInfo {
+    return { available: true, simulated: true, message: tr('runner.simulated') }
   }
   private readonly failureRate: number
   private readonly speed: number
@@ -87,24 +87,24 @@ export class MockRunner implements TaskRunner {
       sleep((min + this.random() * (max - min)) * this.speed, ctx.signal)
     const total = 30
 
-    ctx.log('sys', '推送运行器与脚本')
+    ctx.log('sys', tr('runner.pushing'))
     await wait(300, 900)
-    ctx.log('sys', `启动 ${ctx.task.project}/${ctx.task.entry}`)
+    ctx.log('sys', tr('runner.starting', { path: `${ctx.task.project}/${ctx.task.entry}` }))
     ctx.running()
-    ctx.log('i', `脚本启动,参数 ${JSON.stringify(ctx.args)}`)
+    ctx.log('i', tr('runner.scriptStarted', { args: JSON.stringify(ctx.args) }))
 
     const failAt = this.random() < this.failureRate ? Math.floor(this.random() * (total - 5)) + 3 : -1
     for (let step = 1; step <= total; step++) {
       await wait(500, 1400)
       if (step === failAt) {
-        ctx.log('e', '找不到目标控件,脚本抛出异常')
-        return { ok: false, result: '脚本抛出异常:找不到目标控件' }
+        ctx.log('e', tr('runner.controlMissingLog'))
+        return { ok: false, result: tr('runner.scriptThrew') }
       }
-      if (step % 5 === 0) ctx.log('i', `已处理 ${step}/${total}`)
-      else if (this.random() < 0.08) ctx.log('w', '控件未找到,等待 1.5s 后重试')
+      if (step % 5 === 0) ctx.log('i', tr('runner.processed', { step, total }))
+      else if (this.random() < 0.08) ctx.log('w', tr('runner.retryWait'))
       ctx.progress(Math.round((step / total) * 100))
     }
-    ctx.log('i', `脚本结束:已完成 ${total}/${total}`)
-    return { ok: true, result: `已完成 ${total}/${total}` }
+    ctx.log('i', tr('runner.scriptEnded', { total }))
+    return { ok: true, result: tr('runner.completed', { total }) }
   }
 }

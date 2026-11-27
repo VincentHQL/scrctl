@@ -14,7 +14,7 @@ export interface GroupNode extends Group {
 
 export const useGroupsStore = defineStore('groups', () => {
   const mock = window.scrctl.mock
-  const groups = ref<Group[]>(mock ? [...mockGroups] : loadJson<Group[]>(GROUPS_KEY, []))
+  const groups = ref<Group[]>(mock ? mockGroups() : loadJson<Group[]>(GROUPS_KEY, []))
   const assignments = ref<Record<string, string>>(mock ? {} : loadJson(ASSIGN_KEY, {}))
   let mockSeeded = false
 

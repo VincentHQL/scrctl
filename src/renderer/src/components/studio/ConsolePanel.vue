@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import TerminalPanel from '@/components/studio/TerminalPanel.vue'
 import { useScriptsStore, type ConsoleTab, type LogLevel } from '@/stores/scripts'
 
+const { t } = useI18n()
 const scripts = useScriptsStore()
 const body = ref<HTMLElement | null>(null)
 const autoScroll = ref(true)
+/** the shell is only started once the terminal tab has been shown, and then lives on while other tabs are shown */
+const terminalOpened = ref(scripts.consoleTab === 'terminal')
 
-const tabs: { id: ConsoleTab; label: string }[] = [
-  { id: 'problems', label: '问题' },
-  { id: 'output', label: '输出' },
-  { id: 'debug', label: '调试控制台' },
-  { id: 'terminal', label: '终端' }
-]
+const tabs = computed<{ id: ConsoleTab; label: string }[]>(() => [
+  { id: 'problems', label: t('studio.console.problems') },
+  { id: 'output', label: t('studio.console.output') },
+  { id: 'debug', label: t('studio.console.debug') },
+  { id: 'terminal', label: t('studio.console.terminal') }
+])
 
 const entries = computed(() => (scripts.consoleTab === 'output' ? scripts.output : scripts.logs))
 
@@ -24,6 +29,13 @@ function badge(level: LogLevel): string {
 function select(id: ConsoleTab): void {
   scripts.consoleTab = id
 }
+
+watch(
+  () => scripts.consoleTab,
+  (tab) => {
+    if (tab === 'terminal') terminalOpened.value = true
+  }
+)
 
 watch(
   () => [entries.value.length, scripts.problems.length, scripts.consoleTab],
@@ -61,26 +73,33 @@ watch(
         </button>
       </div>
       <div class="flex shrink-0 items-center gap-2 text-slate-400">
-        <label class="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap" title="自动滚动">
+        <label v-if="scripts.consoleTab !== 'terminal'" class="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap" :title="t('studio.console.autoScroll')">
           <input v-model="autoScroll" class="h-3.5 w-3.5 rounded border-white/10 bg-white/5 text-primary focus:ring-0" type="checkbox" />
-          <span class="hidden xl:inline">自动滚动</span>
+          <span class="hidden xl:inline">{{ t('studio.console.autoScroll') }}</span>
         </label>
-        <button class="rounded p-1 hover:bg-white/10 hover:text-white" title="清空" @click="scripts.clearLogs()">
+        <button v-if="scripts.consoleTab !== 'terminal'" class="rounded p-1 hover:bg-white/10 hover:text-white" :title="t('studio.console.clear')" @click="scripts.clearLogs()">
           <span class="material-symbols-outlined text-[15px]">delete_sweep</span>
         </button>
         <button
           class="rounded p-1 hover:bg-white/10 hover:text-white"
-          :title="scripts.bottomMaximized ? '还原面板' : '最大化面板'"
+          :title="scripts.bottomMaximized ? t('studio.console.restore') : t('studio.console.maximize')"
           @click="scripts.bottomMaximized = !scripts.bottomMaximized"
         >
           <span class="material-symbols-outlined text-[15px]">{{ scripts.bottomMaximized ? 'keyboard_arrow_down' : 'keyboard_arrow_up' }}</span>
         </button>
-        <button class="rounded p-1 hover:bg-white/10 hover:text-white" title="关闭面板" @click="scripts.showBottom = false">
+        <button class="rounded p-1 hover:bg-white/10 hover:text-white" :title="t('studio.console.closePanel')" @click="scripts.showBottom = false">
           <span class="material-symbols-outlined text-[15px]">close</span>
         </button>
       </div>
     </div>
+    <TerminalPanel
+      v-if="terminalOpened"
+      v-show="scripts.consoleTab === 'terminal'"
+      :active="scripts.consoleTab === 'terminal'"
+      :class="scripts.bottomMaximized ? 'min-h-0 flex-1' : 'h-40'"
+    />
     <div
+      v-show="scripts.consoleTab !== 'terminal'"
       ref="body"
       class="custom-scrollbar overflow-y-auto px-4 py-2 font-code text-xs select-text"
       :class="scripts.bottomMaximized ? 'min-h-0 flex-1' : 'h-40'"
@@ -95,10 +114,7 @@ watch(
           <span class="shrink-0 text-slate-500">{{ problem.line }}:{{ problem.col }}</span>
           <span :class="problem.severity === 'warning' ? 'text-amber-300' : 'text-red-300'">{{ problem.message }}</span>
         </button>
-        <p v-if="!scripts.problems.length" class="text-slate-600">没有问题</p>
-      </template>
-      <template v-else-if="scripts.consoleTab === 'terminal'">
-        <p class="text-slate-600">终端尚未接入。</p>
+        <p v-if="!scripts.problems.length" class="text-slate-600">{{ t('studio.console.noProblems') }}</p>
       </template>
       <template v-else>
         <div v-for="entry in entries" :key="entry.id" class="flex items-start gap-2 py-0.5">
@@ -106,7 +122,7 @@ watch(
           <span class="shrink-0 rounded px-1.5" :class="badge(entry.level)">{{ entry.level }}</span>
           <span class="text-slate-200">{{ entry.message }}</span>
         </div>
-        <p v-if="!entries.length" class="text-slate-600">还没有日志</p>
+        <p v-if="!entries.length" class="text-slate-600">{{ t('studio.console.noLogs') }}</p>
       </template>
     </div>
   </section>

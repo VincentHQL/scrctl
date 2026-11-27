@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useScriptsStore, type StudioActivity } from '@/stores/scripts'
 
+const { t } = useI18n()
 const scripts = useScriptsStore()
 
-const items: { id: StudioActivity; icon: string; title: string }[] = [
-  { id: 'explorer', icon: 'files', title: '资源管理器' },
-  { id: 'search', icon: 'search', title: '搜索文件' },
-  { id: 'docs', icon: 'menu_book', title: '引擎 API 说明' }
-]
+const items = computed<{ id: StudioActivity; icon: string; title: string }[]>(() => [
+  { id: 'explorer', icon: 'files', title: t('studio.activity.explorer') },
+  { id: 'search', icon: 'search', title: t('studio.activity.search') },
+  { id: 'docs', icon: 'menu_book', title: t('studio.activity.docs') }
+])
 
 function select(id: StudioActivity): void {
   if (scripts.activity === id && scripts.showLeft) {

@@ -1,3 +1,5 @@
+import { tr } from './i18n.ts'
+
 export const DEFAULT_ADB_PORT = 5555
 const MAX_TARGETS = 256
 
@@ -53,7 +55,7 @@ export function parseTargets(text: string): ParsedTargets {
   }
   const list = [...targets]
   if (list.length > MAX_TARGETS) {
-    return { targets: list.slice(0, MAX_TARGETS), invalid: [...invalid, `超出 ${MAX_TARGETS} 台上限的 ${list.length - MAX_TARGETS} 个地址`] }
+    return { targets: list.slice(0, MAX_TARGETS), invalid: [...invalid, tr('address.overLimit', { max: MAX_TARGETS, n: list.length - MAX_TARGETS })] }
   }
   return { targets: list, invalid }
 }

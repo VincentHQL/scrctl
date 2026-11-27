@@ -19,7 +19,8 @@ scrctl 是一个基于 [scrcpy](https://github.com/Genymobile/scrcpy) 协议的 
 ## 环境要求
 
 - **Node.js** 20.19+ 或 22.12+(仅开发和源码构建需要)
-- **adb**:放在 `PATH` 中,或通过环境变量 `ADB_PATH` 指定。未设置时会自动查找 `ANDROID_HOME`、`ANDROID_SDK_ROOT` 和 `~/Library/Android/sdk` 等常见位置。
+- **adb**:安装包已内置 adb(Google platform-tools),一般无需额外安装。启动时按以下顺序查找,找到即用:设置里指定的路径 → `ADB_PATH` → `PATH` → `ANDROID_HOME` / `ANDROID_SDK_ROOT` → Homebrew 和 `~/Library/Android/sdk` 等常见位置 → 登录 shell 的 `PATH` → 内置 adb。优先使用系统已有的 adb,避免和其他工具的 adb server 版本不一致而互相重启。实际使用的路径会打印在日志里(`[adb] using ...`)。从源码运行时,如需使用内置 adb,先执行 `npm run fetch:adb`。
+- **远程 adb server**:在「设置 → ADB 与底层连接」里填写服务器主机(`-H`)和端口(`-P`),即可使用另一台机器上的 adb server,留空则使用本机。远程机器上需要 `adb kill-server && adb -a nodaemon server start` 让 server 监听所有网卡。保存后立即生效,正在投屏的设备会断开。adb server 没有认证,只在可信网络里使用。也可以用 `ANDROID_ADB_SERVER_ADDRESS` / `ANDROID_ADB_SERVER_PORT` 环境变量设置默认值,设置页里填写的优先。
 - **操作系统**:macOS、Windows 或 Linux
 - **Android 设备**:开启「开发者选项」和「USB 调试」。部分机型(如小米)还需要开启「USB 调试(安全设置)」,否则无法注入触摸和按键事件,开启后需要重启设备。
 
@@ -36,8 +37,7 @@ scrctl 是一个基于 [scrcpy](https://github.com/Genymobile/scrcpy) 协议的 
 注意:
 
 - 安装包默认未签名。macOS 和 Windows 首次打开时可能被系统拦截,需要手动放行。
-- adb 不随安装包分发,需要用户自行安装。
-- scrctl 的安装包只包含应用本身和 scrcpy 服务端。
+- 安装包内置 adb(platform-tools r37.0.3,固定版本并校验 SHA-256,由 `scripts/fetch-platform-tools.mjs` 在打包时下载),系统里找不到 adb 时才会使用。
 
 ## 从源码运行
 
