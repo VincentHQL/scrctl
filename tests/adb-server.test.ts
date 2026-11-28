@@ -8,6 +8,8 @@ import { test } from 'node:test'
 import { adbServerArgs, effectiveServer, formatServerAddress, isLocalHost, parseAdbConfig } from '../src/shared/adb.ts'
 
 // A fake `adb` that records its arguments, so the -H / -P prefix can be checked.
+// It is a POSIX shell script, which Windows cannot execute as a program: the tests that run it are skipped there.
+const needsShell = process.platform === 'win32' && 'the fake adb is a POSIX shell script'
 const dir = mkdtempSync(join(tmpdir(), 'scrctl-adb-server-'))
 const log = join(dir, 'calls.log')
 const script = join(dir, 'adb')
@@ -122,7 +124,7 @@ test('settings are validated, saved, reloaded and announced once per change', as
   adb.setAdbConfig({})
 })
 
-test('runAdb puts -H and -P in front of every command', async () => {
+test('runAdb puts -H and -P in front of every command', { skip: needsShell }, async () => {
   adb.setAdbConfig({ host: '10.1.2.3', port: 5099 })
   await adb.runAdb(['-s', 'abc', 'shell', 'true'])
   adb.setAdbConfig({})
@@ -132,7 +134,7 @@ test('runAdb puts -H and -P in front of every command', async () => {
   assert.equal(calls.at(-1), 'devices', 'without settings the arguments are untouched')
 })
 
-test('testAdbServer reports the server and the client, and why a server cannot be reached', async () => {
+test('testAdbServer reports the server and the client, and why a server cannot be reached', { skip: needsShell }, async () => {
   const server = await fakeServer()
   try {
     adb.setAdbConfig({ host: '127.0.0.1', port: server.port })
