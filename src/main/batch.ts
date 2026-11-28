@@ -19,7 +19,7 @@ function safeShellArg(value: string): boolean {
  * `adb connect` then answers "already connected" without reconnecting, so the old transport is
  * dropped first. `adb connect` also exits 0 on failure, so the outcome is judged by its message.
  */
-async function reconnectWifi(address: string): Promise<AdbResult> {
+export async function reconnectWifi(address: string): Promise<AdbResult> {
   await runAdb(['disconnect', address], 15_000)
   const result = await runAdb(['connect', address], 15_000)
   const message = (result.stdout || result.stderr).trim()
@@ -49,7 +49,9 @@ function execute(serial: string, req: BatchRequest): Promise<AdbResult> {
     case 'shutdown':
       return runAdbShell(serial, 'reboot -p', 30_000)
     case 'reconnect':
-      return serial.includes(':')
+      // only `ip:port` serials can be connected to again; an mDNS serial (adb-XXX._adb-tls-connect._tcp) is
+      // announced by the device itself, so adb's own `reconnect` is the only thing to ask for
+      return !serial.includes('_adb-tls') && /:\d+$/.test(serial)
         ? reconnectWifi(serial)
         : runAdb(['-s', serial, 'reconnect'], 15_000)
     case 'clean':

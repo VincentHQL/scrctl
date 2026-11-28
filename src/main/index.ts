@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } from 'electron'
 import { join } from 'node:path'
 import { changeMainLocale, initMainLocale, onMainLocaleChange } from './i18n'
 import { createScriptLibrary, ScriptLibrary } from './scripts'
@@ -8,6 +8,7 @@ import { IPC } from '../shared/ipc'
 import type { StreamOptions } from '../shared/stream'
 import type {
   AppPage,
+  AppPageRequest,
   BatchRequest,
   ControlEvent,
   StreamProfile,
@@ -66,10 +67,18 @@ let mainWindow: BrowserWindow | null = null
 const popouts = new Map<string, BrowserWindow>()
 const pages = new Map<AppPage, BrowserWindow>()
 
+/**
+ * `npm run dev` runs inside the stock Electron app, so the Dock and window icon would be Electron's.
+ * electron-builder reads build/icon.png only when packaging, so the dev run sets it by hand.
+ * A packaged app has the icon built in.
+ */
+const devIcon = app.isPackaged ? undefined : nativeImage.createFromPath(join(app.getAppPath(), 'build', 'icon.png'))
+
 function createWindow(options: Electron.BrowserWindowConstructorOptions, route: string): BrowserWindow {
   const win = new BrowserWindow({
     backgroundColor: '#0B0F1A',
     show: false,
+    ...(devIcon && !devIcon.isEmpty() ? { icon: devIcon } : {}),
     ...options,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -193,11 +202,16 @@ function registerIpc(): void {
       Boolean(force)
     )
   })
-  ipcMain.handle(IPC.devicesBatch, (e, req: BatchRequest) =>
-    runBatch(req, (progress) => {
+  ipcMain.handle(IPC.devicesListApps, (e, serial: string, request: AppPageRequest) =>
+    streams.listApps(e.sender, String(serial), request)
+  )
+  ipcMain.handle(IPC.devicesBatch, (e, req: BatchRequest) => {
+    // disconnecting is the user's decision: the device must not be reconnected behind their back
+    if (req.action === 'disconnect') devices.unwatchWifi(req.serials)
+    return runBatch(req, (progress) => {
       if (!e.sender.isDestroyed()) e.sender.send(IPC.devicesBatchProgress, progress)
     })
-  )
+  })
 
   ipcMain.handle(IPC.streamStart, (e, serial: string, profile: StreamProfile, options?: Partial<StreamOptions>) => {
     streams.start(e.sender, String(serial), profile, options)
@@ -368,6 +382,7 @@ function registerIpc(): void {
 }
 
 app.whenReady().then(() => {
+  if (devIcon && !devIcon.isEmpty()) app.dock?.setIcon(devIcon)
   initMainLocale(join(app.getPath('userData'), 'locale.json'), app.getLocale())
   // the titles of the open task and script windows follow the language
   onMainLocaleChange(() => {

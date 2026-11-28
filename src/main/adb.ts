@@ -268,6 +268,8 @@ export function trackDevices(onList: (entries: AdbListEntry[]) => void): () => v
     })
 
     sock.on('connect', () => {
+      // a remote server that vanished (network change, sleep) never closes the socket by itself
+      sock.setKeepAlive(true, 10_000)
       const cmd = 'host:track-devices-l'
       sock.write(cmd.length.toString(16).padStart(4, '0') + cmd)
     })
@@ -294,7 +296,7 @@ export function trackDevices(onList: (entries: AdbListEntry[]) => void): () => v
         if (buffer.length < 4 + len) return
         const payload = buffer.toString('utf8', 4, 4 + len)
         buffer = buffer.subarray(4 + len)
-        onList(parseDeviceList(payload))
+        if (!stopped) onList(parseDeviceList(payload))
       }
     })
 
@@ -308,8 +310,9 @@ export function trackDevices(onList: (entries: AdbListEntry[]) => void): () => v
     }
     sock.on('error', () => sock.destroy())
     sock.on('close', () => {
-      // an empty list tells the UI that everything went away
-      if (ready) onList([])
+      // an empty list tells the UI that everything went away; a tracker that was stopped (the adb server was
+      // switched) must stay silent, or it would wipe the list of the new one
+      if (ready && !stopped) onList([])
       scheduleRetry()
     })
   }

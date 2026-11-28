@@ -1,5 +1,9 @@
 # scrctl
 
+<p align="center">
+  <img src="build/icon.png" width="128" alt="scrctl 图标">
+</p>
+
 在一个桌面窗口里同时查看、操作和管理多台 Android 设备。
 
 scrctl 是一个基于 [scrcpy](https://github.com/Genymobile/scrcpy) 协议的 Android 群控工具,使用 Electron + Vue 3 + TypeScript 开发。它不需要 root,也不需要在设备上安装常驻应用:每台设备通过 adb 临时推送 scrcpy 服务端并建立视频流,在设备墙中实时预览。
@@ -9,7 +13,9 @@ scrctl 是一个基于 [scrcpy](https://github.com/Genymobile/scrcpy) 协议的 
 ## 主要特性
 
 - **设备墙**:所有设备以卡片形式同屏预览。只解码进入视口的设备,离屏设备自动停止转发和解码。
-- **全尺寸投屏**:点击卡片弹出独立窗口,使用 1280 px、8 Mbps、60 fps 的视频流,支持鼠标和键盘操作。
+- **全尺寸投屏**:点击卡片弹出独立窗口,使用 1280 px、8 Mbps、60 fps 的视频流,支持鼠标和键盘操作(方向键、回车、退格、Tab 等也会转发到设备),并提供悬浮菜单。
+- **应用列表**:全尺寸窗口的悬浮菜单里可以搜索设备上的应用(可显示系统应用),按页加载并显示应用图标,点击即可在该设备上启动应用。应用列表通过控制通道向设备索取,窗口需要处于投屏状态。
+- **无线设备自动重连**:通过 `ip:port` 连接的无线设备掉线后会定时尝试重新连接;无线调试端口变化后会识别为同一台设备,保留原来的编号和分组。用户手动断开的设备不会被自动重连。
 - **群控**:开启「屏幕同步」后,在一台设备窗口里的触摸、按键和粘贴文本会按比例同步到所有已选设备。
 - **批量操作**:重启、关机、安装和卸载 APK、清理应用数据、上传文件、重连离线设备。
 - **分组与筛选**:自定义设备分组;按关键词(设备 ID、机型、序列号、连接方式)、系统版本、连接状态筛选;支持大图、紧凑和列表三种视图。
@@ -85,13 +91,14 @@ ANDROID_ADB_SERVER_PORT=5038 ADB_PATH=$PWD/tests/e2e/adb npm run dev
 ## 使用提示
 
 - 设备墙的缩略图使用 640 px、1 Mbps、15 fps 的低规格流,以 5 fps 重绘。点击卡片即可打开全尺寸窗口。
+- 应用列表的搜索框输入后会自动刷新结果;滚动到列表末尾附近时加载下一页。图标还没有到达时显示应用名首字母。
 - 卡片滚出视口后会停止转发和解码。回到视口时会重建解码器,并通过控制通道请求设备立即补发配置包和关键帧,避免花屏。
 - 屏幕同步只会转发到已经有视频流的设备。卸载、清理等 adb 操作不需要视频流。
 - 视频流启动和批量 adb 任务各自最多并发 8 个。设备较多时启动会排队,属于正常现象。
 - 分组和设备编号保存在渲染进程的 `localStorage` 中。
 - 任务调度中心(工具栏「任务管理」)可以新建任务,选择脚本工程、入口文件和 JSON 运行参数,目标设备为某个分组或指定设备,调度方式为手动、一次、间隔、每天。调度、排队、超时、失败重试和运行历史都在主进程里完成,关闭窗口不会中断任务;任务定义和历史保存在 `userData/tasks.json`。
 - 任务同时最多运行 8 台设备,超出的显示「排队中」。设备掉线会中止对应的运行。
-- 目前没有接入脚本引擎,真机模式下启动任务会被拒绝并提示。用 `SCRCTL_MOCK=1 npm run dev` 可以看到带演示任务和模拟运行的完整界面。
+- 目前没有接入脚本引擎,真机模式下启动任务会被拒绝并提示。用 `SCRCTL_MOCK=1 npm run dev` 可以看到带演示任务和模拟运行的完整界面,演示数据中也包含模拟的应用列表和图标。
 
 ## 常见问题
 
@@ -110,7 +117,7 @@ npm rebuild electron
 
 ## 设计说明
 
-- **协议**:主进程实现 scrcpy 4.x 的视频 socket 协议解析(`src/main/scrcpy/demux.ts`),通过 `adb forward` 连接设备上的服务端。
+- **协议**:主进程实现 scrcpy 4.x 的视频 socket 协议解析(`src/main/scrcpy/demux.ts`),通过 `adb forward` 连接设备上的服务端。控制通道回传的消息(应用列表和图标)由 `src/main/scrcpy/deviceMessages.ts` 解析。
 - **解码**:渲染进程使用 WebCodecs `VideoDecoder` 解码,再画到 canvas 上。
 - **设备墙策略**:参考 [QtScrcpy](https://github.com/barry-ran/QtScrcpy) 的 `DeviceTile`、`DeviceGridWidget` 和群控实现。
 - **性能**:在 Apple Silicon、Electron 35 上用合成流回放 100 路解码器,每路都能跟上 15 fps 的输入,没有出现卡顿帧。真机码流更复杂,实际占用可以用 `SCRCTL_BENCH=20,50,100 npm start` 对照测试。
@@ -130,17 +137,20 @@ src/
     system.ts           CPU / 内存采样
     scrcpy/
       demux.ts          scrcpy 4.x 视频 socket 协议解析
-      control.ts        控制消息序列化
+      control.ts        控制消息序列化(按键、触摸、文本、启动应用、请求应用列表)
+      deviceMessages.ts 控制通道回传消息解析(应用列表、应用图标)
+      mockApps.ts       SCRCTL_MOCK 模式的演示应用和图标
       session.ts        单设备会话:push server -> forward -> 启动 -> 连接
-      manager.ts        会话管理、启动并发队列、群控转发
+      manager.ts        会话管理、启动并发队列、群控转发、应用列表请求
   preload/index.ts      只暴露窄接口 window.scrctl
   shared/               主进程、preload、渲染进程共用的类型和常量
   renderer/src/
     views/              MainView(设备墙)、PopoutView(全尺寸窗口)、ScriptStudioView(脚本编辑器)、TasksView(任务调度中心)、BenchView(解码压测)
     components/         侧边栏、工具栏、设备墙、对话框、studio(脚本编辑器)、tasks(任务调度中心)
     stores/             Pinia 状态:devices、groups、filters、selection、sync、tasks、ui、system 等
-    services/           h264(WebCodecs 解码)、streams、wall(设备墙策略)、actions、bench
-resources/scrcpy-server scrcpy 服务端(4.1,来自 QtScrcpy)
+    services/           h264(WebCodecs 解码)、streams、wall(设备墙策略)、appList / appPaging(应用列表与分页)、actions、bench
+build/                  应用图标 icon.png(electron-builder 据此生成各平台的图标)
+resources/scrcpy-server scrcpy 服务端(由仓库内 scrcpy/ 源码构建,包含 scrctl 扩展:应用列表、图标、启动应用)
 tests/                  单元测试;tests/e2e 中是无需真机的 fake adb
 ```
 

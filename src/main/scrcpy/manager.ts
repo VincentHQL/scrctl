@@ -2,7 +2,12 @@ import type { WebContents } from 'electron'
 import { IPC } from '../../shared/ipc'
 import type { StreamOptions } from '../../shared/stream'
 import {
+  MAX_APP_PAGE,
+  MAX_APP_QUERY,
   MAX_CONCURRENT_STARTS,
+  type AppIconEvent,
+  type AppListPage,
+  type AppPageRequest,
   type ControlEvent,
   type StreamEvent,
   type StreamPacket,
@@ -10,6 +15,18 @@ import {
 } from '../../shared/types'
 import { TaskQueue } from '../queue'
 import { StreamSession } from './session'
+import type { DeviceMessage } from './deviceMessages'
+import { mockAppPage, mockIcon } from './mockApps'
+
+/** How long the device gets to answer the request for a page of apps. */
+const APP_LIST_TIMEOUT_MS = 10_000
+
+interface AppRequest {
+  id: number
+  /** id of the request that started the current search; answers to requests before it are stale */
+  generation: number
+  pending: { resolve(page: AppListPage): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> } | null
+}
 
 interface Entry {
   session: StreamSession
@@ -29,6 +46,9 @@ export class StreamManager {
   private lastTrafficOut = 0
   private closedIn = 0
   private closedOut = 0
+  /** per window and device: the newest request for a page of apps; answers to older ones are dropped */
+  private readonly appRequests = new Map<string, AppRequest>()
+  private nextAppRequestId = 1
 
   private key(owner: WebContents, serial: string, profile: StreamProfile): string {
     return `${owner.id}|${serial}|${profile}`
@@ -53,7 +73,9 @@ export class StreamManager {
         },
         onStarted: (name) => this.emit(owner, { type: 'started', serial, profile, name }),
         onSession: (width, height) => this.emit(owner, { type: 'session', serial, profile, width, height }),
+        onDeviceMessage: (message) => this.onDeviceMessage(owner, serial, message),
         onStopped: (reason) => {
+          if (profile === 'full') this.dropAppRequest(owner, serial)
           const entry = this.entries.get(key)
           if (entry?.session === session) {
             this.closedIn += session.bytesIn
@@ -91,6 +113,101 @@ export class StreamManager {
 
   setVisible(owner: WebContents, serial: string, profile: StreamProfile, visible: boolean): void {
     this.entries.get(this.key(owner, serial, profile))?.session.setVisible(visible)
+  }
+
+  private appKey(owner: WebContents, serial: string): string {
+    return `${owner.id}|${serial}`
+  }
+
+  /** The stream is gone: a page that was still being waited for will not come. */
+  private dropAppRequest(owner: WebContents, serial: string): void {
+    const key = this.appKey(owner, serial)
+    const request = this.appRequests.get(key)
+    this.appRequests.delete(key)
+    if (request?.pending) {
+      clearTimeout(request.pending.timer)
+      request.pending.reject(new Error('stream stopped'))
+    }
+  }
+
+  private onDeviceMessage(owner: WebContents, serial: string, message: DeviceMessage): void {
+    const request = this.appRequests.get(this.appKey(owner, serial))
+    if (!request || (message.type !== 'appList' && message.type !== 'appIcon' && message.type !== 'appIconEnd')) return
+    if (message.requestId < request.generation) return // the answer to an older search
+    if (message.type === 'appList') {
+      const pending = request.pending
+      if (!pending || message.requestId !== request.id) return
+      clearTimeout(pending.timer)
+      request.pending = null
+      pending.resolve({ total: message.total, offset: message.offset, apps: message.apps })
+    } else if (message.type === 'appIcon' && !owner.isDestroyed()) {
+      const event: AppIconEvent = {
+        serial,
+        packageName: message.packageName,
+        icon: message.png.length ? `data:image/png;base64,${message.png.toString('base64')}` : ''
+      }
+      owner.send(IPC.devicesAppIcon, event)
+    }
+  }
+
+  /**
+   * One page of the apps of a device, asked over the control channel of the window's full-size stream.
+   * A newer request for the same device replaces the one before it (which then rejects). A `refresh`
+   * request starts a new search: the device stops drawing the icons of the older search. Icons follow
+   * their page as `devicesAppIcon` events.
+   */
+  listApps(owner: WebContents, serial: string, raw: AppPageRequest): Promise<AppListPage> {
+    const req: AppPageRequest = {
+      offset: Math.max(0, Math.min(0xffff, Math.floor(Number(raw.offset)) || 0)),
+      limit: Math.max(1, Math.min(MAX_APP_PAGE, Math.floor(Number(raw.limit)) || MAX_APP_PAGE)),
+      query: String(raw.query ?? '').slice(0, MAX_APP_QUERY),
+      includeSystem: Boolean(raw.includeSystem),
+      refresh: Boolean(raw.refresh)
+    }
+    const key = this.appKey(owner, serial)
+    const old = this.appRequests.get(key)
+    if (old?.pending) {
+      clearTimeout(old.pending.timer)
+      old.pending.reject(new Error('superseded'))
+    }
+
+    if (process.env.SCRCTL_MOCK === '1' && serial.startsWith('mock-')) {
+      const page = mockAppPage(req)
+      this.appRequests.set(key, { id: this.nextAppRequestId, generation: this.nextAppRequestId++, pending: null })
+      setTimeout(() => {
+        if (owner.isDestroyed()) return
+        for (const app of page.apps) {
+          const event: AppIconEvent = { serial, packageName: app.packageName, icon: mockIcon(app) }
+          owner.send(IPC.devicesAppIcon, event)
+        }
+      }, 300)
+      return new Promise((resolve) => setTimeout(() => resolve(page), 150))
+    }
+
+    const session = this.entries.get(this.key(owner, serial, 'full'))?.session
+    if (!session?.canControl) {
+      this.appRequests.delete(key)
+      return Promise.reject(new Error('no control stream'))
+    }
+    const id = this.nextAppRequestId
+    this.nextAppRequestId = this.nextAppRequestId >= 0x7fffffff ? 1 : this.nextAppRequestId + 1
+    return new Promise<AppListPage>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const current = this.appRequests.get(key)
+        if (current?.id === id && current.pending) {
+          current.pending = null
+          reject(new Error('timeout'))
+        }
+      }, APP_LIST_TIMEOUT_MS)
+      const generation = req.refresh || !old ? id : old.generation
+      this.appRequests.set(key, { id, generation, pending: { resolve, reject, timer } })
+      const sent = session.requestApps({ requestId: id, withIcons: true, ...req })
+      if (!sent) {
+        clearTimeout(timer)
+        this.appRequests.delete(key)
+        reject(new Error('no control stream'))
+      }
+    })
   }
 
   private syncEnabled = false

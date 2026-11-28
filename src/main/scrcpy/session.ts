@@ -8,18 +8,24 @@ import {
   KEYCODES,
   displayPowerMessage,
   keycodeMessage,
+  listAppsMessage,
   resetVideoMessage,
+  startAppMessage,
   textMessage,
-  touchMessage
+  touchMessage,
+  type ListAppsRequest
 } from './control'
 import { SERVER_VERSION, serverFile } from './binary'
 import { Demuxer } from './demux'
+import { DeviceMessageParser, type DeviceMessage } from './deviceMessages'
 
 export interface SessionCallbacks {
   onPacket(kind: PacketKind, pts: number, data: Buffer): void
   onStarted(name: string): void
   onSession(width: number, height: number): void
   onStopped(reason?: string): void
+  /** the control socket delivered a message (app pages and icons; clipboard messages are not used) */
+  onDeviceMessage?(message: DeviceMessage): void
 }
 
 function freePort(): Promise<number> {
@@ -169,7 +175,17 @@ export class StreamSession {
       case 'swipe':
         void this.swipe(event)
         return true
+      case 'startApp':
+        this.sendControl(startAppMessage(event.name))
+        return true
     }
+  }
+
+  /** Asks the device for one page of its apps; the answer arrives through `onDeviceMessage`. */
+  requestApps(req: ListAppsRequest): boolean {
+    if (!this.canControl) return false
+    this.sendControl(listAppsMessage(req))
+    return true
   }
 
   private async swipe(event: Extract<ControlEvent, { type: 'swipe' }>): Promise<void> {
@@ -296,8 +312,12 @@ export class StreamSession {
       return
     }
     socket.on('error', () => socket.destroy())
-    // device messages (clipboard...) are not used but must be drained
-    socket.on('data', () => undefined)
+    // device messages: clipboard ones are not used, app pages and icons go to the callback
+    const parser = new DeviceMessageParser(
+      (message) => this.cb.onDeviceMessage?.(message),
+      (reason) => console.warn(`[scrcpy ${this.serial}] control socket: ${reason}`)
+    )
+    socket.on('data', (chunk: Buffer) => parser.push(chunk))
     socket.resume()
     this.control = socket
   }

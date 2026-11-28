@@ -27,6 +27,8 @@ const api: ScrctlApi = {
     discover: () => ipcRenderer.invoke(IPC.devicesDiscover),
     adbStatus: () => ipcRenderer.invoke(IPC.devicesAdbStatus),
     listEncoders: (serials, force) => ipcRenderer.invoke(IPC.devicesListEncoders, serials, Boolean(force)),
+    listApps: (serial, request) => ipcRenderer.invoke(IPC.devicesListApps, serial, request),
+    onAppIcon: (cb) => subscribe(IPC.devicesAppIcon, cb),
     batch: (req) => ipcRenderer.invoke(IPC.devicesBatch, req),
     onBatchProgress: (cb) => subscribe(IPC.devicesBatchProgress, cb)
   },

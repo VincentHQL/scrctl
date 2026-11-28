@@ -56,9 +56,64 @@ export type StreamEvent =
 
 export type ControlEvent =
   | { type: 'touch'; action: 'down' | 'move' | 'up'; x: number; y: number }
-  | { type: 'key'; key: 'home' | 'back' | 'appSwitch' | 'power' | 'volumeUp' | 'volumeDown' | 'menu' }
+  | {
+      type: 'key'
+      key:
+        | 'home'
+        | 'back'
+        | 'appSwitch'
+        | 'power'
+        | 'volumeUp'
+        | 'volumeDown'
+        | 'menu'
+        | 'enter'
+        | 'backspace'
+        | 'delete'
+        | 'tab'
+        | 'dpadUp'
+        | 'dpadDown'
+        | 'dpadLeft'
+        | 'dpadRight'
+    }
   | { type: 'text'; text: string }
   | { type: 'swipe'; x1: number; y1: number; x2: number; y2: number; durationMs?: number }
+  /** starts an app on the device by package name */
+  | { type: 'startApp'; name: string }
+
+/** An app of a device that has a launcher entry. */
+export interface DeviceApp {
+  packageName: string
+  label: string
+  system: boolean
+}
+
+/** Which page of the apps of a device to fetch; the search and the system filter are applied on the device. */
+export interface AppPageRequest {
+  offset: number
+  limit: number
+  query: string
+  includeSystem: boolean
+  /** list the apps of the device again (the first page of a new search or list); otherwise the device reuses its last list */
+  refresh: boolean
+}
+
+export interface AppListPage {
+  /** number of apps matching the request, over all pages */
+  total: number
+  offset: number
+  apps: DeviceApp[]
+}
+
+/** The icon of an app arrives after its page: `icon` is a `data:image/png;base64,...` URL, empty when it cannot be drawn. */
+export interface AppIconEvent {
+  serial: string
+  packageName: string
+  icon: string
+}
+
+/** Largest page and longest search text a window may ask for. */
+export const MAX_APP_PAGE = 50
+export const MAX_APP_QUERY = 100
 
 export type BatchAction = 'reboot' | 'shutdown' | 'install' | 'uninstall' | 'clean' | 'upload' | 'reconnect' | 'disconnect'
 

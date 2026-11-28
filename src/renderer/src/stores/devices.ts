@@ -4,6 +4,10 @@ import type { DeviceInfo } from '@shared/types'
 import type { DeviceView } from '@/types'
 import { loadJson, saveJson } from './storage'
 import { mockDevices } from './mock'
+import { useGroupsStore } from './groups'
+
+/** the serial of a device connected with `adb connect`: ip:port */
+const WIFI_SERIAL_RE = /^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$/
 
 interface KnownDevice {
   number: number
@@ -47,11 +51,38 @@ export const useDevicesStore = defineStore('devices', () => {
     return used.length ? Math.max(...used) + 1 : FIRST_NUMBER
   }
 
+  /**
+   * The wireless debugging port changes whenever it is switched off and on, so the same phone comes back as
+   * a new serial (same IP, other port). Moves the remembered entry (number, group) of the old serial that is
+   * not connected to the new one, instead of listing the phone twice.
+   */
+  function adoptRenamed(serial: string, live: Record<string, DeviceInfo>): void {
+    const match = WIFI_SERIAL_RE.exec(serial)
+    if (!match || known.value[serial]) return
+    const old = Object.keys(known.value).find((key) => {
+      const other = WIFI_SERIAL_RE.exec(key)
+      return other?.[1] === match[1] && key !== serial && !live[key]
+    })
+    if (!old) return
+    known.value[serial] = known.value[old]
+    delete known.value[old]
+    const groups = useGroupsStore()
+    const group = groups.groupOf(old)
+    if (group) {
+      groups.assign([old], null)
+      groups.assign([serial], group)
+    }
+  }
+
   function applyLive(infos: DeviceInfo[]): void {
     const map: Record<string, DeviceInfo> = {}
+    for (const info of infos) map[info.serial] = info
     let changed = false
     for (const info of infos) {
-      map[info.serial] = info
+      if (!known.value[info.serial]) {
+        adoptRenamed(info.serial, map)
+        if (known.value[info.serial]) changed = true
+      }
       const current = known.value[info.serial]
       const model = info.model || current?.model || info.serial
       if (!current) {

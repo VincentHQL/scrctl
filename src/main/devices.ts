@@ -11,10 +11,22 @@ import type {
 } from '../shared/types'
 import { MAX_CONCURRENT_ADB_JOBS } from '../shared/types'
 import { adbServer, adbServerReachable, runAdb, runAdbShell, trackDevices, type AdbListEntry } from './adb'
+import { reconnectWifi } from './batch'
 import { TaskQueue } from './queue'
 
 /** host or host:port, no spaces / shell metacharacters */
 const ADDRESS_RE = /^[\w.\-]+(:\d+)?$/
+
+/** the serial of a device connected with `adb connect`: ip:port */
+const WIFI_SERIAL_RE = /^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$/
+
+/** how often the wireless devices that dropped out are tried again */
+const RECONNECT_INTERVAL_MS = 10_000
+/** `adb mdns services` is slower, and only needed when the old port no longer answers */
+const MDNS_INTERVAL_MS = 30_000
+/** a device that just came back may not answer `getprop` yet */
+const PROPS_RETRIES = 3
+const PROPS_RETRY_DELAY_MS = 3_000
 
 interface DeviceProps {
   manufacturer: string
@@ -44,19 +56,35 @@ export class DeviceManager extends EventEmitter {
   private stopTracking: (() => void) | null = null
   private emitTimer: NodeJS.Timeout | null = null
   private listLoaded = false
+  /** wireless devices (ip:port) that were online once: adb does not bring them back by itself */
+  private readonly watchedWifi = new Set<string>()
+  private readonly reconnectQueue = new TaskQueue(MAX_CONCURRENT_ADB_JOBS)
+  private reconnectTimer: NodeJS.Timeout | null = null
+  private reconnecting = false
+  private lastMdns = 0
 
   start(): void {
     this.stopTracking = trackDevices((entries) => this.update(entries))
+    this.reconnectTimer = setInterval(() => void this.reconnectLost(), RECONNECT_INTERVAL_MS)
+    this.reconnectTimer.unref()
   }
 
   stop(): void {
     this.stopTracking?.()
     this.stopTracking = null
+    if (this.reconnectTimer) clearInterval(this.reconnectTimer)
+    this.reconnectTimer = null
+  }
+
+  /** The user disconnected these devices on purpose: stop bringing them back. */
+  unwatchWifi(serials: string[]): void {
+    for (const serial of serials) this.watchedWifi.delete(serial)
   }
 
   /** Follows a different adb server: forgets the devices of the old one and tracks the new one. */
   restart(): void {
     this.stop()
+    this.watchedWifi.clear()
     this.props.clear()
     this.devices = new Map()
     this.scheduleEmit()
@@ -74,7 +102,48 @@ export class DeviceManager extends EventEmitter {
     }
     const result = await runAdb(['connect', target], 15_000)
     const message = (result.stdout || result.stderr).trim()
-    return { ok: result.code === 0 && /connected/i.test(message) && !/cannot|failed/i.test(message), message }
+    const ok = result.code === 0 && /connected/i.test(message) && !/cannot|failed/i.test(message)
+    if (ok && WIFI_SERIAL_RE.test(target)) this.watchedWifi.add(target)
+    return { ok, message }
+  }
+
+  /**
+   * adb keeps a wireless device in its list as `offline` (or drops it) after the network went away and does
+   * not connect again when the device comes back. Tries the devices that dropped out again, and follows a
+   * wireless debugging port that changed (the device announces the new one over mDNS).
+   */
+  private async reconnectLost(): Promise<void> {
+    if (this.reconnecting || !this.listLoaded) return
+    const lost = [...this.watchedWifi].filter((serial) => this.devices.get(serial)?.state !== 'online')
+    if (!lost.length) return
+    this.reconnecting = true
+    try {
+      const unreachable: string[] = []
+      await Promise.all(
+        lost.map((serial) =>
+          this.reconnectQueue.add(async () => {
+            const match = WIFI_SERIAL_RE.exec(serial)
+            if (!match || !this.watchedWifi.has(serial)) return
+            const probe = await this.probe(match[1], Number(match[2]))
+            if (!this.watchedWifi.has(serial)) return
+            if (probe.ok) await reconnectWifi(serial)
+            else unreachable.push(serial)
+          })
+        )
+      )
+
+      if (!unreachable.length || Date.now() - this.lastMdns < MDNS_INTERVAL_MS) return
+      this.lastMdns = Date.now()
+      const services = (await this.discover()).filter((service) => service.kind === 'connect')
+      for (const serial of unreachable) {
+        const host = WIFI_SERIAL_RE.exec(serial)?.[1]
+        const found = services.find((s) => s.address.startsWith(`${host}:`) && s.address !== serial)
+        if (!found || !this.watchedWifi.has(serial)) continue
+        if ((await this.connectWifi(found.address)).ok) this.watchedWifi.delete(serial)
+      }
+    } finally {
+      this.reconnecting = false
+    }
   }
 
   /** Android 11+ wireless debugging: pairs with the address/code shown on the device. */
@@ -143,6 +212,7 @@ export class DeviceManager extends EventEmitter {
         connection: connectionOf(entry.serial)
       })
       if (entry.state === 'device' && !known) this.loadProps(entry.serial)
+      if (entry.state === 'device' && WIFI_SERIAL_RE.test(entry.serial)) this.watchedWifi.add(entry.serial)
     }
     this.devices = next
     this.scheduleEmit()
@@ -153,21 +223,21 @@ export class DeviceManager extends EventEmitter {
     }
   }
 
-  private loadProps(serial: string): void {
+  private loadProps(serial: string, attempt = 0): void {
     if (this.loadingProps.has(serial)) return
     this.loadingProps.add(serial)
     void this.propQueue
-      .add(async () => {
+      .add(async (): Promise<boolean> => {
         const result = await runAdbShell(
           serial,
           'getprop ro.product.manufacturer; getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.version.sdk',
           10_000
         )
-        if (result.code !== 0) return
+        if (result.code !== 0) return false
         const [manufacturer = '', model = '', androidVersion = '', sdk = '0'] = result.stdout
           .split('\n')
           .map((s) => s.trim())
-        if (!model) return
+        if (!model) return false
         this.props.set(serial, { manufacturer, model, androidVersion, sdk: parseInt(sdk, 10) || 0 })
         const current = this.devices.get(serial)
         if (current) {
@@ -180,8 +250,19 @@ export class DeviceManager extends EventEmitter {
           })
           this.scheduleEmit()
         }
+        return true
       })
-      .finally(() => this.loadingProps.delete(serial))
+      .catch(() => false)
+      .then((loaded) => {
+        this.loadingProps.delete(serial)
+        if (loaded || attempt >= PROPS_RETRIES) return
+        // the device is listed but does not answer yet (it just reconnected): look again shortly
+        setTimeout(() => {
+          if (this.devices.get(serial)?.state === 'online' && !this.props.has(serial)) {
+            this.loadProps(serial, attempt + 1)
+          }
+        }, PROPS_RETRY_DELAY_MS).unref()
+      })
   }
 
   /** Coalesces bursts of changes (many devices plugged in at once) into one notification. */

@@ -4,7 +4,10 @@ import type { EncoderReport } from './encoders'
 import type { StreamOptions } from './stream'
 import type {
   AdbStatus,
+  AppIconEvent,
   AppPage,
+  AppListPage,
+  AppPageRequest,
   BatchProgress,
   BatchRequest,
   BatchResult,
@@ -55,6 +58,13 @@ export interface ScrctlApi {
      * `scrcpy --list-encoders`.
      */
     listEncoders(serials?: string[], force?: boolean): Promise<EncoderReport[]>
+    /**
+     * One page of the apps of the device, over its control channel (the pop-out window of the device
+     * must be streaming). Their icons follow through `onAppIcon`. Rejects when a newer request replaced
+     * this one, when the device does not answer, or when there is no stream.
+     */
+    listApps(serial: string, request: AppPageRequest): Promise<AppListPage>
+    onAppIcon(cb: (e: AppIconEvent) => void): Unsubscribe
     batch(req: BatchRequest): Promise<BatchResult>
     onBatchProgress(cb: (p: BatchProgress) => void): Unsubscribe
   }

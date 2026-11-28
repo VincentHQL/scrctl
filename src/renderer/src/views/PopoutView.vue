@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ControlEvent, StreamEvent, StreamPacket } from '@shared/types'
 import { H264Decoder } from '@/services/h264'
 import { openStream, streamOptionsFor, type StreamHandle } from '@/services/streams'
+import { useAppList } from '@/services/appList'
+import { hasMore, placeholderLetter } from '@/services/appPaging'
 import { useSettingsStore } from '@/stores/settings'
 
 const props = defineProps<{ serial: string }>()
@@ -163,7 +165,9 @@ onMounted(() => {
   document.title = props.serial
   window.addEventListener('resize', onWindowResize)
   window.addEventListener('resize', onBallResize)
+  window.addEventListener('focus', onWindowFocus)
   wakeBall()
+  focusKeyInput()
   fpsTimer = setInterval(() => {
     fps.value = fpsFrames
     fpsFrames = 0
@@ -174,6 +178,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onWindowResize)
   window.removeEventListener('resize', onBallResize)
+  window.removeEventListener('focus', onWindowFocus)
   if (idleTimer) clearTimeout(idleTimer)
   if (fpsTimer) clearInterval(fpsTimer)
   if (snapTimer) clearTimeout(snapTimer)
@@ -221,9 +226,62 @@ function key(name: Extract<ControlEvent, { type: 'key' }>['key']): void {
   handle?.send({ type: 'key', key: name }, true)
 }
 
+// --- keyboard ------------------------------------------------------------------------------------
+// A hidden textarea has the keyboard focus. Printable text (including IME composition, e.g. Chinese
+// input) is read from it and forwarded as text events; navigation keys are forwarded as key events.
+const keyInput = ref<HTMLTextAreaElement | null>(null)
+
+const SPECIAL_KEYS: Record<string, Extract<ControlEvent, { type: 'key' }>['key']> = {
+  Enter: 'enter',
+  Backspace: 'backspace',
+  Delete: 'delete',
+  Tab: 'tab',
+  ArrowUp: 'dpadUp',
+  ArrowDown: 'dpadDown',
+  ArrowLeft: 'dpadLeft',
+  ArrowRight: 'dpadRight'
+}
+
+function focusKeyInput(): void {
+  keyInput.value?.focus({ preventScroll: true })
+}
+
+/** Sends whatever the hidden textarea holds, then empties it. */
+function flushText(): void {
+  const el = keyInput.value
+  if (!el || !el.value) return
+  const text = el.value
+  el.value = ''
+  handle?.send({ type: 'text', text }, true)
+}
+
+function onKeyInputKeydown(e: KeyboardEvent): void {
+  if (e.isComposing || e.keyCode === 229) return
+  const name = SPECIAL_KEYS[e.key]
+  if (name) {
+    e.preventDefault()
+    key(name)
+  }
+  // other keys: printable characters arrive through `input`; shortcuts (copy, paste, ...) keep their meaning
+}
+
+function onKeyInputInput(e: Event): void {
+  // while an IME is composing, the text is not final yet; it is sent on compositionend
+  if ((e as InputEvent).isComposing) return
+  flushText()
+}
+
 function onPaste(e: ClipboardEvent): void {
+  // handled here, so the pasted text must not also land in the hidden textarea
+  e.preventDefault()
   const text = e.clipboardData?.getData('text')
   if (text) handle?.send({ type: 'text', text }, true)
+}
+
+function onWindowFocus(): void {
+  // the app search box keeps the keyboard while the app list is open
+  if (menuOpen.value && menuView.value === 'apps') return
+  focusKeyInput()
 }
 
 // --- floating ball (iOS AssistiveTouch style) --------------------------------------------------
@@ -310,6 +368,59 @@ function press(name: Extract<ControlEvent, { type: 'key' }>['key']): void {
   if (name === 'home' || name === 'back' || name === 'appSwitch') menuOpen.value = false
 }
 
+// --- app list (inside the floating menu) -----------------------------------------------------
+// The apps come a page at a time over the control channel; the next page is asked for when the end of the list is near.
+const menuView = ref<'keys' | 'apps'>('keys')
+const {
+  apps,
+  icons,
+  total,
+  loading: appsLoading,
+  failed: appsFailed,
+  query: appQuery,
+  includeSystem: appSystem,
+  reload: reloadApps,
+  reset: resetApps,
+  loadMore: loadMoreApps
+} = useAppList(props.serial)
+const appScroll = ref<HTMLElement | null>(null)
+const appSearch = ref<HTMLInputElement | null>(null)
+
+function openApps(): void {
+  menuView.value = 'apps'
+  reloadApps()
+  void nextTick(() => appSearch.value?.focus({ preventScroll: true }))
+}
+
+function closeApps(): void {
+  menuView.value = 'keys'
+  resetApps()
+  focusKeyInput()
+}
+
+function launchApp(packageName: string): void {
+  // only this device: not mirrored to the group sync devices
+  handle?.send({ type: 'startApp', name: packageName }, false)
+  menuOpen.value = false
+}
+
+/** Asks for the next page when the end of the list is within about a screen. */
+function fillApps(): void {
+  const el = appScroll.value
+  if (!el || appsLoading.value || !hasMore(apps.value.length, total.value)) return
+  if (el.scrollHeight - el.scrollTop - el.clientHeight < 160) loadMoreApps()
+}
+
+// a page that does not fill the list yet (tall window, few matches) needs the next one right away
+watch([apps, appsLoading], () => void nextTick(fillApps))
+
+watch(menuOpen, (open) => {
+  if (open) return
+  menuView.value = 'keys'
+  resetApps()
+  focusKeyInput()
+})
+
 const buttons = computed<{ key: Extract<ControlEvent, { type: 'key' }>['key']; icon: string; title: string }[]>(() => [
   { key: 'back', icon: 'arrow_back', title: t('popout.back') },
   { key: 'home', icon: 'radio_button_unchecked', title: t('popout.home') },
@@ -326,8 +437,23 @@ const buttons = computed<{ key: Extract<ControlEvent, { type: 'key' }>['key']; i
     class="surface-dark relative flex h-full flex-col overflow-hidden bg-black"
     tabindex="0"
     @paste="onPaste"
+    @mousedown.prevent
     @pointermove="wakeBall"
   >
+    <!-- keyboard sink: kept focused so that typing reaches the device; see the keyboard section above -->
+    <textarea
+      ref="keyInput"
+      class="pointer-events-none absolute left-0 top-0 h-px w-px resize-none overflow-hidden opacity-0"
+      tabindex="-1"
+      autocapitalize="off"
+      autocomplete="off"
+      autocorrect="off"
+      spellcheck="false"
+      aria-hidden="true"
+      @keydown="onKeyInputKeydown"
+      @input="onKeyInputInput"
+      @compositionend="flushText"
+    ></textarea>
     <div class="relative flex min-h-0 flex-1 items-center justify-center">
       <canvas
         ref="canvas"
@@ -371,17 +497,91 @@ const buttons = computed<{ key: Extract<ControlEvent, { type: 'key' }>['key']; i
     <Transition name="pop">
       <div
         v-if="menuOpen"
-        class="absolute left-1/2 top-1/2 z-20 grid w-56 -translate-x-1/2 -translate-y-1/2 grid-cols-3 gap-1 rounded-3xl bg-[#1c1f2a]/90 p-3 shadow-2xl backdrop-blur-xl"
+        class="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-[#1c1f2a]/90 shadow-2xl backdrop-blur-xl"
       >
-        <button
-          v-for="b in buttons"
-          :key="b.key"
-          class="flex flex-col items-center gap-1 rounded-2xl py-2 text-slate-200 transition-colors hover:bg-white/10 active:bg-white/20"
-          @click="press(b.key)"
-        >
-          <span class="material-symbols-outlined text-2xl">{{ b.icon }}</span>
-          <span class="text-[10px] text-slate-400">{{ b.title }}</span>
-        </button>
+        <div v-if="menuView === 'keys'" class="grid w-56 grid-cols-3 gap-1 p-3">
+          <button
+            v-for="b in buttons"
+            :key="b.key"
+            class="flex flex-col items-center gap-1 rounded-2xl py-2 text-slate-200 transition-colors hover:bg-white/10 active:bg-white/20"
+            @click="press(b.key)"
+          >
+            <span class="material-symbols-outlined text-2xl">{{ b.icon }}</span>
+            <span class="text-[10px] text-slate-400">{{ b.title }}</span>
+          </button>
+          <button
+            class="flex flex-col items-center gap-1 rounded-2xl py-2 text-slate-200 transition-colors hover:bg-white/10 active:bg-white/20"
+            @click="openApps"
+          >
+            <span class="material-symbols-outlined text-2xl">apps</span>
+            <span class="text-[10px] text-slate-400">{{ t('popout.apps') }}</span>
+          </button>
+        </div>
+
+        <div v-else class="flex h-[26rem] max-h-[80vh] w-72 flex-col gap-2 p-3">
+          <div class="flex items-center gap-1">
+            <button
+              class="flex h-7 w-7 items-center justify-center rounded-full text-slate-300 hover:bg-white/10"
+              :title="t('popout.appsBack')"
+              @click="closeApps"
+            >
+              <span class="material-symbols-outlined text-lg">arrow_back</span>
+            </button>
+            <span class="flex-1 text-sm font-medium text-slate-200">{{ t('popout.apps') }}</span>
+            <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-400">
+              <input v-model="appSystem" type="checkbox" class="accent-primary" />
+              {{ t('popout.appsShowSystem') }}
+            </label>
+          </div>
+          <!-- the root swallows mouse downs and pastes for the device; this box needs them for itself -->
+          <input
+            ref="appSearch"
+            v-model="appQuery"
+            type="text"
+            class="w-full rounded-lg bg-white/10 px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 outline-none focus:bg-white/15"
+            :placeholder="t('popout.appsSearch')"
+            spellcheck="false"
+            autocomplete="off"
+            @mousedown.stop
+            @paste.stop
+          />
+          <div ref="appScroll" class="min-h-0 flex-1 overflow-y-auto" @scroll.passive="fillApps">
+            <button
+              v-for="app in apps"
+              :key="app.packageName"
+              class="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-white/10 active:bg-white/20"
+              @click="launchApp(app.packageName)"
+            >
+              <img
+                v-if="icons[app.packageName]"
+                :src="icons[app.packageName]"
+                class="h-10 w-10 shrink-0 rounded-xl"
+                draggable="false"
+                alt=""
+              />
+              <span
+                v-else
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-base font-semibold text-slate-300"
+                >{{ placeholderLetter(app.label) }}</span
+              >
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-xs text-slate-100">{{ app.label }}</span>
+                <span class="block truncate text-[10px] text-slate-500">{{ app.packageName }}</span>
+              </span>
+            </button>
+            <p v-if="appsLoading" class="py-3 text-center text-[11px] text-slate-500">{{ t('popout.appsLoading') }}</p>
+            <div v-else-if="appsFailed" class="flex flex-col items-center gap-2 py-4 text-[11px] text-red-400">
+              {{ t('popout.appsError') }}
+              <button class="rounded-md bg-white/10 px-3 py-1 text-slate-200 hover:bg-white/20" @click="reloadApps">
+                {{ t('popout.appsRetry') }}
+              </button>
+            </div>
+            <p v-else-if="!apps.length" class="py-4 text-center text-[11px] text-slate-500">{{ t('popout.appsEmpty') }}</p>
+            <p v-else-if="!hasMore(apps.length, total)" class="py-2 text-center text-[10px] text-slate-600">
+              {{ t('popout.appsNoMore') }}
+            </p>
+          </div>
+        </div>
       </div>
     </Transition>
     <div

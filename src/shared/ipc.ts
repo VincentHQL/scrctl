@@ -7,6 +7,8 @@ export const IPC = {
   devicesDiscover: 'devices:discover',
   devicesAdbStatus: 'devices:adbStatus',
   devicesListEncoders: 'devices:listEncoders',
+  devicesListApps: 'devices:listApps',
+  devicesAppIcon: 'devices:appIcon',
   devicesBatch: 'devices:batch',
   devicesBatchProgress: 'devices:batchProgress',
   streamStart: 'stream:start',

@@ -44,7 +44,16 @@ const devices: typeof zhCN = {
     volumeDown: 'Volume -',
     power: 'Power',
     connecting: 'Connecting to {serial} …',
-    reconnect: 'Reconnect'
+    reconnect: 'Reconnect',
+    apps: 'Apps',
+    appsBack: 'Back',
+    appsSearch: 'Search apps',
+    appsShowSystem: 'System apps',
+    appsLoading: 'Loading…',
+    appsEmpty: 'No apps found',
+    appsError: 'Could not load the apps',
+    appsRetry: 'Retry',
+    appsNoMore: 'All apps shown'
   },
   assistant: {
     notConnected: 'Not connected',

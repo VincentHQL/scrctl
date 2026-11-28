@@ -26,7 +26,7 @@ async function addGroup(): Promise<void> {
   <aside class="flex w-64 shrink-0 flex-col border-r border-white/5 bg-[#080B14]">
     <div class="flex items-center gap-3 p-5">
       <div class="rounded-lg bg-linear-to-br from-primary to-blue-600 p-1.5 shadow-lg shadow-primary/20">
-        <span class="material-symbols-outlined text-xl text-white">grid_view</span>
+        <span class="material-symbols-outlined text-xl text-white">android</span>
       </div>
       <div class="flex flex-col">
         <h1 class="text-sm leading-none font-bold tracking-tight text-white">{{ t('sidebar.appName') }}</h1>

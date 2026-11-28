@@ -42,7 +42,16 @@ export default {
     volumeDown: '音量-',
     power: '电源',
     connecting: '正在连接 {serial} …',
-    reconnect: '重新连接'
+    reconnect: '重新连接',
+    apps: '应用',
+    appsBack: '返回',
+    appsSearch: '搜索应用',
+    appsShowSystem: '系统应用',
+    appsLoading: '加载中…',
+    appsEmpty: '没有找到应用',
+    appsError: '无法获取应用列表',
+    appsRetry: '重试',
+    appsNoMore: '已显示全部'
   },
   assistant: {
     notConnected: '尚未接入',
