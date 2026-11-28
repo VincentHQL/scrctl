@@ -127,8 +127,15 @@ test('rejects paths that leave the library', async () => {
     const outside = await mkdtemp(join(tmpdir(), 'scrctl-outside-'))
     try {
       await writeFile(join(outside, 'note.txt'), 'secret')
-      await symlink(outside, join(root, 'SCR-TEST-002', 'linked'))
-      await assert.rejects(() => lib.readFile('SCR-TEST-002', 'linked/note.txt'), /符号链接|路径越界/)
+      // Windows only lets accounts with the symlink privilege create links: without it there is nothing to refuse
+      const linked = await symlink(outside, join(root, 'SCR-TEST-002', 'linked'), 'junction').then(
+        () => true,
+        (error: NodeJS.ErrnoException) => {
+          if (process.platform === 'win32' && error.code === 'EPERM') return false
+          throw error
+        }
+      )
+      if (linked) await assert.rejects(() => lib.readFile('SCR-TEST-002', 'linked/note.txt'), /符号链接|路径越界/)
     } finally {
       await rm(outside, { recursive: true, force: true })
     }
