@@ -42,7 +42,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       # spec 报告器会在最后集中列出失败的用例和原因(默认的 TAP 输出在 CI 里很长,失败项淹没其中)
-      - run: npm test -- --test-reporter=spec
+      - run: npm run test:ci
       - run: npm run ${{ matrix.script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false' # 未配置签名证书时跳过 macOS 签名

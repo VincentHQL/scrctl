@@ -15,6 +15,7 @@
     "dist:win": "npm run fetch:adb -- --platform=win32 && npm run build && electron-builder --win --publish never",
     "dist:linux": "npm run fetch:adb -- --platform=linux && npm run build && electron-builder --linux --publish never",
     "test": "node --test tests/*.test.ts",
+    "test:ci": "node --test --test-reporter=spec tests/*.test.ts",
     "typecheck": "vue-tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
     "postinstall": "node node_modules/electron/install.js"
   },
