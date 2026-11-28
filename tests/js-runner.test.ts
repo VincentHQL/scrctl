@@ -265,7 +265,8 @@ test('a run pushes the engine, the project and the arguments, then starts the en
     assert.ok(shellOf(prepare).includes('rm -rf /data/local/tmp/scrctl/t_abc-r1'))
     assert.deepEqual(engine.slice(0, 4), ['-s', 'dev1', 'push', '/app/resources/jsrunner'])
     assert.equal(engine[4], '/data/local/tmp/scrctl/t_abc-r1/js.jar')
-    assert.ok(project[3].endsWith('/proj/.'))
+    // the local side is a host path: on Windows it is `C:\...\proj/.`
+    assert.ok(project[3].replaceAll('\\', '/').endsWith('/proj/.'), project[3])
     assert.equal(project[4], '/data/local/tmp/scrctl/t_abc-r1/project')
     assert.equal(args[4], '/data/local/tmp/scrctl/t_abc-r1/args.json')
 
