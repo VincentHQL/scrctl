@@ -221,9 +221,12 @@ const shellOf = (call: string[]): string => call[call.indexOf('shell') + 1]
 
 /** the engine process started after `previous`: `adb.spawned` only ever resolves with the first one */
 async function nextChild(adb: FakeAdb, previous: FakeChild): Promise<FakeChild> {
-  for (let i = 0; i < 500; i++) {
+  // a run reads and writes real files before it starts the engine, so wait for time, not for a number of ticks:
+  // a slow runner (Windows, a busy CI box) needs far longer than 500 event loop turns
+  const deadline = Date.now() + 10_000
+  while (Date.now() < deadline) {
     if (adb.child && adb.child !== previous) return adb.child
-    await tick()
+    await new Promise((resolve) => setTimeout(resolve, 5))
   }
   throw new Error('no engine was started')
 }
