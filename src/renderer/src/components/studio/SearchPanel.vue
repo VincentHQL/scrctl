@@ -26,7 +26,7 @@ async function open(project: string, path: string): Promise<void> {
 </script>
 
 <template>
-  <aside class="flex w-60 shrink-0 flex-col border-r border-white/5 bg-[#080B14]">
+  <aside class="flex min-w-0 flex-1 flex-col border-r border-white/5 bg-[#080B14]">
     <div class="flex h-9 shrink-0 items-center px-3">
       <span class="text-[11px] font-bold tracking-wider text-slate-500 uppercase">{{ t('studio.search.title') }}</span>
     </div>

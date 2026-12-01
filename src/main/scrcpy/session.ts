@@ -39,6 +39,9 @@ function freePort(): Promise<number> {
   })
 }
 
+/** A reset restarts the encoder: requests closer together than this are ignored. */
+const KEY_FRAME_REQUEST_MIN_MS = 500
+
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 /**
@@ -65,6 +68,7 @@ export class StreamSession {
   private video: net.Socket | null = null
   private control: net.Socket | null = null
   private visible = true
+  private lastKeyFrameRequest = 0
   private config: Buffer | null = null
   private readonly demuxer = new Demuxer({
     onStarted: (name) => this.cb.onStarted(name),
@@ -155,6 +159,17 @@ export class StreamSession {
       if (this.config) this.cb.onPacket('config', 0, this.config)
       this.sendControl(resetVideoMessage())
     }
+  }
+
+  /**
+   * The decoder of the window lost the picture: the device restarts the video and sends a config packet and
+   * a key frame now, instead of at the next regular key frame (every 10 s).
+   */
+  requestKeyFrame(): void {
+    const now = Date.now()
+    if (now - this.lastKeyFrameRequest < KEY_FRAME_REQUEST_MIN_MS) return
+    this.lastKeyFrameRequest = now
+    this.sendControl(resetVideoMessage())
   }
 
   sendEvent(event: ControlEvent): boolean {

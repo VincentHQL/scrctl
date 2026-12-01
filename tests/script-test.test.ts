@@ -22,12 +22,12 @@ function hanging(): TaskRunner & { seen: TaskRunContext[] } {
 
 const request = { project: 'test', entry: 'src/main.js', serial: '10.0.0.1:5555' }
 
-test('a test run hands the project and entry to the engine with empty arguments', async () => {
+test('a test run hands the project and entry to the engine, with only the device serial as argument', async () => {
   const runner = hanging()
   const running = runScriptTest(request, runner, () => undefined)
   assert.equal(runner.seen[0]?.task.project, 'test')
   assert.equal(runner.seen[0]?.task.entry, 'src/main.js')
-  assert.deepEqual(runner.seen[0]?.args, {})
+  assert.deepEqual(runner.seen[0]?.args, { _serial: request.serial })
   await assert.rejects(runScriptTest(request, runner, () => undefined))
   stopScriptTest()
   const outcome = await running

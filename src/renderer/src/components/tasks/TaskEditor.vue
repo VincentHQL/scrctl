@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatAt, upcomingRuns } from '@shared/schedule'
-import type { ScriptNode, ScriptProject, TaskInput, TaskSchedule, TaskScheduleKind } from '@shared/types'
+import type { ScriptNode, ScriptProject, TaskDeviceArgs, TaskInput, TaskSchedule, TaskScheduleKind } from '@shared/types'
 import { whenText } from '@/services/taskFormat'
 import { useDevicesStore } from '@/stores/devices'
 import { useTasksStore } from '@/stores/tasks'
@@ -26,6 +26,8 @@ interface Draft {
   project: string
   entry: string
   args: string
+  /** JSON object text: per-device overrides keyed by serial */
+  deviceArgs: string
   targetKind: 'group' | 'devices'
   groupId: string
   serials: string[]
@@ -53,6 +55,7 @@ function initialDraft(): Draft {
     project: '',
     entry: '',
     args: '{}',
+    deviceArgs: '{}',
     targetKind: firstGroup ? 'group' : 'devices',
     groupId: firstGroup,
     serials: [],
@@ -72,6 +75,7 @@ function initialDraft(): Draft {
     project: existing.project,
     entry: existing.entry,
     args: existing.args,
+    deviceArgs: Object.keys(existing.deviceArgs).length ? JSON.stringify(existing.deviceArgs, null, 2) : '{}',
     targetKind: existing.target.kind,
     groupId: existing.target.kind === 'group' ? existing.target.groupId : base.groupId,
     serials: existing.target.kind === 'devices' ? [...existing.target.serials] : [],
@@ -156,6 +160,85 @@ const argsError = computed(() => {
   }
 })
 
+/* ---- per-device arguments ---- */
+
+/**
+ * A key of the overrides is a device number as the list shows it (`1001` or `#1001`) or a serial.
+ * Returns the serial, or null when no device has that number. Keys that are neither are passed on as they are,
+ * and the task check tells that they are not target devices.
+ */
+function serialOfKey(key: string): string | null {
+  if (devices.bySerial.has(key)) return key
+  const match = /^#?(\d+)$/.exec(key.trim())
+  if (!match) return key
+  const device = devices.list.find((d) => d.number === Number(match[1]))
+  return device ? device.serial : null
+}
+
+/** The overrides keyed by serial, or an error message. Keys must be selected devices when the task targets devices. */
+function parseDeviceArgs(text: string): { value: TaskDeviceArgs } | { error: string } {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text.trim() === '' ? '{}' : text)
+  } catch {
+    return { error: t('tasks.editor.deviceArgsInvalid') }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { error: t('tasks.editor.deviceArgsNotObject') }
+  const value: TaskDeviceArgs = {}
+  for (const [key, entry] of Object.entries(parsed)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { error: t('tasks.editor.deviceArgsEntryNotObject', { key }) }
+    const serial = serialOfKey(key)
+    if (serial === null) return { error: t('tasks.editor.deviceArgsNoNumber', { key }) }
+    if (draft.targetKind === 'devices' && !draft.serials.includes(serial)) return { error: t('tasks.editor.deviceArgsNotSelected', { key }) }
+    if (Object.prototype.hasOwnProperty.call(value, serial)) return { error: t('tasks.editor.deviceArgsDuplicate', { key }) }
+    value[serial] = entry as Record<string, unknown>
+  }
+  return { value }
+}
+
+const deviceArgsResult = computed(() => parseDeviceArgs(draft.deviceArgs))
+const deviceArgsError = computed(() => ('error' in deviceArgsResult.value ? deviceArgsResult.value.error : ''))
+
+/** The number to write for a selected device; a placeholder when none is picked at that position. */
+function numberAt(index: number, placeholder: string): string {
+  const serial = draft.serials[index]
+  const device = serial ? devices.bySerial.get(serial) : undefined
+  return device ? String(device.number) : placeholder
+}
+
+/** an example for the placeholder, built from the first selected device when one is picked */
+const deviceArgsPlaceholder = computed(() => {
+  const key = numberAt(0, '1001')
+  return `{\n  "${key}": {\n    "resourcePlan": "full"\n  }\n}`
+})
+
+/**
+ * Ready-made overrides to start from. The keys are the numbers of the selected devices when there are some,
+ * otherwise placeholders. The JSON is built here, not in the messages, because `{}` means something to vue-i18n.
+ */
+const deviceArgExamples = computed(() => {
+  const first = numberAt(0, '1001')
+  const second = numberAt(1, '1002')
+  const examples: { key: string; label: string; value: Record<string, Record<string, unknown>> }[] = [
+    {
+      key: 'resource',
+      label: t('tasks.editor.deviceArgsExampleResource'),
+      value: { [first]: { resourcePlan: 'full' }, [second]: { resourcePlan: 'basic' } }
+    },
+    {
+      key: 'name',
+      label: t('tasks.editor.deviceArgsExampleName'),
+      value: { [first]: { deviceName: '1号机' }, [second]: { deviceName: '2号机' } }
+    },
+    {
+      key: 'one',
+      label: t('tasks.editor.deviceArgsExampleOne'),
+      value: { [first]: { count: 10 } }
+    }
+  ]
+  return examples.map((example) => ({ ...example, text: JSON.stringify(example.value, null, 2) }))
+})
+
 /* ---- schedule ---- */
 
 const kinds = computed<{ key: TaskScheduleKind; label: string; icon: string }[]>(() => [
@@ -197,6 +280,7 @@ function toInput(): TaskInput {
     project: draft.project,
     entry: draft.entry,
     args: draft.args,
+    deviceArgs: 'value' in deviceArgsResult.value ? deviceArgsResult.value.value : {},
     target: draft.targetKind === 'group' ? { kind: 'group', groupId: draft.groupId } : { kind: 'devices', serials: [...draft.serials] },
     schedule: scheduleOf(),
     timeoutSeconds: draft.timeout,
@@ -208,6 +292,10 @@ async function save(run: boolean): Promise<void> {
   error.value = ''
   if (argsError.value) {
     error.value = t('tasks.editor.argsError', { error: argsError.value })
+    return
+  }
+  if (deviceArgsError.value) {
+    error.value = t('tasks.editor.deviceArgsErrorPrefix', { error: deviceArgsError.value })
     return
   }
   saving.value = true
@@ -315,6 +403,43 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
             class="w-full resize-none rounded-lg border bg-[#080B14] px-3 py-2 font-code text-xs leading-5 text-slate-200 outline-none focus:ring-1 focus:ring-primary"
             :class="argsError ? 'border-red-500/40' : 'border-white/10'"
           ></textarea>
+        </div>
+        <div>
+          <div class="mb-1 flex items-center justify-between text-xs text-slate-400">
+            <span>{{ t('tasks.editor.deviceArgs') }}</span>
+            <span v-if="deviceArgsError" class="flex items-center gap-1 font-bold text-red-400">
+              <span class="material-symbols-outlined text-sm">error</span>{{ deviceArgsError }}
+            </span>
+            <span v-else class="flex items-center gap-1 font-bold text-emerald-400">
+              <span class="material-symbols-outlined text-sm">check_circle</span>{{ t('tasks.editor.argsOk') }}
+            </span>
+          </div>
+          <textarea
+            v-model="draft.deviceArgs"
+            rows="4"
+            spellcheck="false"
+            :placeholder="deviceArgsPlaceholder"
+            class="w-full resize-none rounded-lg border bg-[#080B14] px-3 py-2 font-code text-xs leading-5 text-slate-200 outline-none focus:ring-1 focus:ring-primary"
+            :class="deviceArgsError ? 'border-red-500/40' : 'border-white/10'"
+          ></textarea>
+          <p class="mt-1 text-[11px] leading-relaxed text-slate-500">{{ t('tasks.editor.deviceArgsHint') }}</p>
+          <div class="mt-3 space-y-2">
+            <p class="text-[11px] font-bold text-slate-400">{{ t('tasks.editor.deviceArgsExamples') }}</p>
+            <div v-for="example in deviceArgExamples" :key="example.key" class="rounded-lg border border-white/5 bg-white/[0.03] p-2.5">
+              <div class="mb-1.5 flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-slate-300">{{ example.label }}</span>
+                <button
+                  type="button"
+                  class="shrink-0 rounded-md border border-white/10 px-2 py-0.5 text-[11px] font-bold text-blue-300 transition-colors hover:bg-white/10"
+                  @click="draft.deviceArgs = example.text"
+                >
+                  {{ t('tasks.editor.deviceArgsUse') }}
+                </button>
+              </div>
+              <pre class="overflow-x-auto font-code text-[11px] leading-5 text-slate-400">{{ example.text }}</pre>
+            </div>
+            <p class="text-[11px] leading-relaxed text-slate-500">{{ t('tasks.editor.deviceArgsExampleNote') }}</p>
+          </div>
         </div>
       </section>
 

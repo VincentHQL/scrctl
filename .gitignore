@@ -3,6 +3,7 @@ dist/
 out/
 ui/
 resources/platform-tools/
+resources/jsrunner-native/
 *.log
 *.tsbuildinfo
 .DS_Store

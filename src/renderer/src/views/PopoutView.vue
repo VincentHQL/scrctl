@@ -154,7 +154,11 @@ function connect(): void {
   status.value = 'connecting'
   message.value = ''
   // the pop-out window shows the real picture: the GPU decoder unless the settings say otherwise
-  decoder = new H264Decoder({ hardware: settings.settings.hardwareDecode, onFrame: draw })
+  decoder = new H264Decoder({
+    hardware: settings.settings.hardwareDecode,
+    onFrame: draw,
+    onNeedKeyFrame: () => handle?.requestKeyFrame()
+  })
   handle = openStream(props.serial, 'full', { onPacket, onEvent })
 }
 

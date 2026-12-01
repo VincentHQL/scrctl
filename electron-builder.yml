@@ -19,6 +19,9 @@ extraResources:
     to: scrcpy-server
   - from: resources/jsrunner
     to: jsrunner
+  # OpenCV / OCR 原生库(按 ABI),由 npm run fetch:natives 从插件 APK 提取;缺失时只是 images/ocr 不可用,见 src/main/tasks/nativeLibs.ts
+  - from: resources/jsrunner-native
+    to: jsrunner-native
 
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 

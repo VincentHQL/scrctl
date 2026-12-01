@@ -115,6 +115,10 @@ export class StreamManager {
     this.entries.get(this.key(owner, serial, profile))?.session.setVisible(visible)
   }
 
+  requestKeyFrame(owner: WebContents, serial: string, profile: StreamProfile): void {
+    this.entries.get(this.key(owner, serial, profile))?.session.requestKeyFrame()
+  }
+
   private appKey(owner: WebContents, serial: string): string {
     return `${owner.id}|${serial}`
   }

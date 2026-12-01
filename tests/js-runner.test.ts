@@ -170,6 +170,7 @@ function taskDef(over: Partial<TaskDef> = {}): TaskDef {
     project: 'proj',
     entry: 'src/main.js',
     args: '{}',
+    deviceArgs: {},
     target: { kind: 'devices', serials: ['dev1'] },
     schedule: { kind: 'manual', enabled: false },
     timeoutSeconds: 0,
@@ -247,7 +248,7 @@ test('a run pushes the engine, the project and the arguments, then starts the en
     assert.equal(state.running, 1)
 
     // the arguments are handed over untouched, merging with project.json happens in the engine
-    assert.equal(adb.pushed.get('/data/local/tmp/scrctl/t_abc-r1/args.json'), '{"count":3}')
+    assert.equal(adb.pushed.get('/data/local/tmp/.scrctl/t_abc-r1/args.json'), '{"count":3}')
 
     child.line('{"t":"log","lv":"i","msg":"hello"}')
     child.line('{"t":"log","lv":"w","msg":"careful"}')
@@ -265,26 +266,26 @@ test('a run pushes the engine, the project and the arguments, then starts the en
 
     const [prepare, engine, project, args] = adb.calls
     assert.deepEqual(prepare.slice(0, 3), ['-s', 'dev1', 'shell'])
-    assert.ok(shellOf(prepare).includes('rm -rf /data/local/tmp/scrctl/t_abc-r1'))
+    assert.ok(shellOf(prepare).includes('rm -rf /data/local/tmp/.scrctl/t_abc-r1'))
     assert.deepEqual(engine.slice(0, 4), ['-s', 'dev1', 'push', '/app/resources/jsrunner'])
-    assert.equal(engine[4], '/data/local/tmp/scrctl/t_abc-r1/js.jar')
+    assert.equal(engine[4], '/data/local/tmp/.scrctl/t_abc-r1/js.jar')
     // the local side is a host path: on Windows it is `C:\...\proj/.`
     assert.ok(project[3].replaceAll('\\', '/').endsWith('/proj/.'), project[3])
-    assert.equal(project[4], '/data/local/tmp/scrctl/t_abc-r1/project')
-    assert.equal(args[4], '/data/local/tmp/scrctl/t_abc-r1/args.json')
+    assert.equal(project[4], '/data/local/tmp/.scrctl/t_abc-r1/project')
+    assert.equal(args[4], '/data/local/tmp/.scrctl/t_abc-r1/args.json')
 
     const start = adb.calls.find((call) => shellOf(call)?.includes('app_process'))!
     const command = shellOf(start)
     assert.ok(!command.includes('flock'), 'the device has no usable flock, the engine takes the lock itself')
-    assert.ok(command.includes('CLASSPATH=/data/local/tmp/scrctl/t_abc-r1/js.jar'))
-    assert.ok(command.includes('com.scrctl.engine.Main /data/local/tmp/scrctl/t_abc-r1/project'))
+    assert.ok(command.includes('CLASSPATH=/data/local/tmp/.scrctl/t_abc-r1/js.jar'))
+    assert.ok(command.includes('com.scrctl.jsrunner.Main /data/local/tmp/.scrctl/t_abc-r1/project'))
     assert.ok(command.includes("'--entry=src/main.js'"))
-    assert.ok(command.includes('--args=/data/local/tmp/scrctl/t_abc-r1/args.json'))
+    assert.ok(command.includes('--args=/data/local/tmp/.scrctl/t_abc-r1/args.json'))
     assert.ok(!command.includes('base64'))
 
     // the device folder is removed at the end
     const last = adb.calls[adb.calls.length - 1]
-    assert.equal(shellOf(last), 'rm -rf /data/local/tmp/scrctl/t_abc-r1')
+    assert.equal(shellOf(last), 'rm -rf /data/local/tmp/.scrctl/t_abc-r1')
   })
 })
 
@@ -302,7 +303,7 @@ test('an engine that finds the device lock taken exits 3, and the run says so', 
     assert.match(outcome.result, /已有脚本引擎/)
     assert.equal(state.running, 1, 'only the start is counted, the engine never ran the script')
     // the refused run removes only its own folder
-    assert.equal(shellOf(adb.calls[adb.calls.length - 1]), 'rm -rf /data/local/tmp/scrctl/t_abc-r1')
+    assert.equal(shellOf(adb.calls[adb.calls.length - 1]), 'rm -rf /data/local/tmp/.scrctl/t_abc-r1')
   })
 })
 
@@ -404,7 +405,7 @@ test('a failing push ends the run before the engine starts, and the device folde
     assert.ok(outcome.result.includes('no space left'))
     assert.equal(adb.child, null)
     assert.equal(state.running, 0)
-    assert.equal(shellOf(adb.calls[adb.calls.length - 1]), 'rm -rf /data/local/tmp/scrctl/t_abc-r1')
+    assert.equal(shellOf(adb.calls[adb.calls.length - 1]), 'rm -rf /data/local/tmp/.scrctl/t_abc-r1')
   })
 })
 
@@ -420,8 +421,8 @@ test('stopping a run asks the device to kill the engine and ends the local adb',
     await assertion
 
     assert.equal(child.killed, true)
-    assert.ok(adb.calls.some((call) => shellOf(call)?.includes('kill $(cat /data/local/tmp/scrctl/t_abc-r1/pid)')))
-    assert.equal(shellOf(adb.calls[adb.calls.length - 1]), 'rm -rf /data/local/tmp/scrctl/t_abc-r1')
+    assert.ok(adb.calls.some((call) => shellOf(call)?.includes('kill $(cat /data/local/tmp/.scrctl/t_abc-r1/pid)')))
+    assert.equal(shellOf(adb.calls[adb.calls.length - 1]), 'rm -rf /data/local/tmp/.scrctl/t_abc-r1')
   })
 })
 
@@ -433,7 +434,7 @@ test('settle waits for a stopped run to kill its engine and remove its device fo
     await adb.spawned
     controller.abort('stop')
     await runner.settle()
-    assert.equal(shellOf(adb.calls[adb.calls.length - 1]), 'rm -rf /data/local/tmp/scrctl/t_abc-r1')
+    assert.equal(shellOf(adb.calls[adb.calls.length - 1]), 'rm -rf /data/local/tmp/.scrctl/t_abc-r1')
     await running
   })
 })

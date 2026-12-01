@@ -48,10 +48,8 @@ watch(
 </script>
 
 <template>
-  <section
-    class="flex shrink-0 flex-col border-t border-white/5 bg-[#080B14]"
-    :class="scripts.bottomMaximized ? 'min-h-0 flex-1' : ''"
-  >
+  <!-- the height comes from the resizable wrapper in ScriptStudioView -->
+  <section class="flex min-h-0 flex-1 flex-col border-t border-white/5 bg-[#080B14]">
     <div class="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-white/5 px-3">
       <div class="custom-scrollbar flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto text-xs">
         <button
@@ -96,13 +94,12 @@ watch(
       v-if="terminalOpened"
       v-show="scripts.consoleTab === 'terminal'"
       :active="scripts.consoleTab === 'terminal'"
-      :class="scripts.bottomMaximized ? 'min-h-0 flex-1' : 'h-40'"
+      class="min-h-0 flex-1"
     />
     <div
       v-show="scripts.consoleTab !== 'terminal'"
       ref="body"
-      class="custom-scrollbar overflow-y-auto px-4 py-2 font-code text-xs select-text"
-      :class="scripts.bottomMaximized ? 'min-h-0 flex-1' : 'h-40'"
+      class="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-2 font-code text-xs select-text"
     >
       <template v-if="scripts.consoleTab === 'problems'">
         <button

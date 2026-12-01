@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActivityBar from '@/components/studio/ActivityBar.vue'
+import SplitHandle from '@/components/studio/SplitHandle.vue'
 import AiAssistantPanel from '@/components/studio/AiAssistantPanel.vue'
 import Breadcrumbs from '@/components/studio/Breadcrumbs.vue'
 import CodeEditor from '@/components/studio/CodeEditor.vue'
@@ -30,6 +31,38 @@ async function saveActive(): Promise<void> {
   } catch (error) {
     ui.notify(scriptError(error), 'error')
   }
+}
+
+/** smallest size of a side panel and of the console */
+const PANEL_MIN = { left: 160, right: 200, bottom: 96 }
+/** the editor column keeps at least this much room when a panel grows */
+const EDITOR_MIN = { width: 320, height: 160 }
+
+/** the editor column and the editor itself, measured to know how far a panel may grow */
+const column = ref<HTMLElement | null>(null)
+const editorArea = ref<HTMLElement | null>(null)
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(value, Math.max(min, max)))
+}
+
+// a drag delta moves the edge between two areas, so the room taken from the editor is the same amount
+function resizeLeft(delta: number): void {
+  const room = column.value?.clientWidth ?? 0
+  const max = scripts.layout.left + room - EDITOR_MIN.width
+  scripts.layout.left = clamp(scripts.layout.left + delta, PANEL_MIN.left, max)
+}
+
+function resizeRight(delta: number): void {
+  const room = column.value?.clientWidth ?? 0
+  const max = scripts.layout.right + room - EDITOR_MIN.width
+  scripts.layout.right = clamp(scripts.layout.right - delta, PANEL_MIN.right, max)
+}
+
+function resizeBottom(delta: number): void {
+  const room = editorArea.value?.clientHeight ?? 0
+  const max = scripts.layout.bottom + room - EDITOR_MIN.height
+  scripts.layout.bottom = clamp(scripts.layout.bottom - delta, PANEL_MIN.bottom, max)
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -72,13 +105,16 @@ onUnmounted(() => {
     <ProjectPicker v-else-if="scripts.stage === 'projects'" />
     <div v-else-if="scripts.stage === 'editing'" class="flex min-h-0 flex-1">
       <ActivityBar />
-      <ExplorerPanel v-if="scripts.showLeft && scripts.activity === 'explorer'" />
-      <SearchPanel v-else-if="scripts.showLeft && scripts.activity === 'search'" />
-      <DocsPanel v-else-if="scripts.showLeft && scripts.activity === 'docs'" />
-      <main class="flex min-w-0 flex-1 flex-col">
+      <div v-if="scripts.showLeft" class="flex min-h-0 shrink-0" :style="{ width: scripts.layout.left + 'px' }">
+        <ExplorerPanel v-if="scripts.activity === 'explorer'" />
+        <SearchPanel v-else-if="scripts.activity === 'search'" />
+        <DocsPanel v-else-if="scripts.activity === 'docs'" />
+        <SplitHandle direction="x" @drag="resizeLeft" @reset="scripts.resetLayout('left')" />
+      </div>
+      <main ref="column" class="flex min-w-0 flex-1 flex-col">
         <EditorTabs />
         <Breadcrumbs />
-        <div v-show="!scripts.bottomMaximized" class="min-h-0 flex-1">
+        <div ref="editorArea" v-show="!scripts.bottomMaximized" class="min-h-0 flex-1">
           <CodeEditor
             v-if="scripts.activeTab"
             :key="scripts.activeTab.id"
@@ -95,9 +131,20 @@ onUnmounted(() => {
             <p class="text-sm">{{ t('studio.openFromLeft') }}</p>
           </div>
         </div>
-        <ConsolePanel v-if="scripts.showBottom" />
+        <div
+          v-if="scripts.showBottom"
+          class="flex min-h-0 flex-col"
+          :class="scripts.bottomMaximized ? 'flex-1' : 'shrink-0'"
+          :style="scripts.bottomMaximized ? undefined : { height: scripts.layout.bottom + 'px' }"
+        >
+          <SplitHandle v-if="!scripts.bottomMaximized" direction="y" @drag="resizeBottom" @reset="scripts.resetLayout('bottom')" />
+          <ConsolePanel />
+        </div>
       </main>
-      <AiAssistantPanel v-if="scripts.showRight" />
+      <div v-if="scripts.showRight" class="flex min-h-0 shrink-0" :style="{ width: scripts.layout.right + 'px' }">
+        <SplitHandle direction="x" @drag="resizeRight" @reset="scripts.resetLayout('right')" />
+        <AiAssistantPanel />
+      </div>
     </div>
     <div v-else class="flex min-h-0 flex-1 items-center justify-center">
       <span class="material-symbols-outlined animate-spin text-2xl text-slate-600">progress_activity</span>

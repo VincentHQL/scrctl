@@ -19,7 +19,12 @@ export function loadTaskState(file: string): PersistedTaskState {
     const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<PersistedTaskState>
     return {
       version: 1,
-      tasks: Array.isArray(raw.tasks) ? raw.tasks.filter((t) => t && typeof t.id === 'string') : [],
+      // tasks saved before per-device arguments existed have no overrides
+      tasks: Array.isArray(raw.tasks)
+        ? raw.tasks
+            .filter((t) => t && typeof t.id === 'string')
+            .map((t) => ({ ...t, deviceArgs: t.deviceArgs && typeof t.deviceArgs === 'object' && !Array.isArray(t.deviceArgs) ? t.deviceArgs : {} }))
+        : [],
       history: Array.isArray(raw.history) ? raw.history : [],
       groups: raw.groups && typeof raw.groups === 'object' ? raw.groups : {}
     }

@@ -75,6 +75,8 @@ export interface ScrctlApi {
     stop(serial: string, profile: StreamProfile): Promise<void>
     /** hint that the tile is (not) inside the viewport; hidden streams are not forwarded */
     setVisible(serial: string, profile: StreamProfile, visible: boolean): Promise<void>
+    /** the decoder lost the picture (dropped frames, decode error): asks the device for a key frame right away */
+    requestKeyFrame(serial: string, profile: StreamProfile): Promise<void>
     onPacket(cb: (p: StreamPacket) => void): Unsubscribe
     onEvent(cb: (e: StreamEvent) => void): Unsubscribe
   }
@@ -165,6 +167,8 @@ export interface ScrctlApi {
     clearFinished(id: string): Promise<void>
     /** tells the scheduler which devices are in which group */
     syncGroups(groups: Record<string, TaskGroupInfo>): Promise<void>
+    /** a device came back under another serial: its targets and overrides follow it */
+    renameDevice(from: string, to: string): Promise<void>
     /** asks where to save, resolves to the path or null when cancelled */
     exportLog(id: string, serial?: string): Promise<string | null>
   }

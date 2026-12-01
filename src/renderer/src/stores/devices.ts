@@ -66,6 +66,8 @@ export const useDevicesStore = defineStore('devices', () => {
     if (!old) return
     known.value[serial] = known.value[old]
     delete known.value[old]
+    // tasks keep their targets and overrides with the device; the call is harmless when a task never had this serial
+    void window.scrctl.tasks.renameDevice(old, serial).catch(() => undefined)
     const groups = useGroupsStore()
     const group = groups.groupOf(old)
     if (group) {

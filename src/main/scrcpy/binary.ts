@@ -10,6 +10,13 @@ export function serverFile(): string {
     : join(app.getAppPath(), 'resources', 'scrcpy-server')
 }
 
+/** OpenCV and OCR native libraries per ABI (see `npm run fetch:natives`); may be missing, then scripts can not use them. */
+export function nativeLibsDir(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, 'jsrunner-native')
+    : join(app.getAppPath(), 'resources', 'jsrunner-native')
+}
+
 /** The device side script engine (a dex jar built from `../jsrunner`, see `npm run build:jsrunner`). */
 export function jsrunnerFile(): string {
   return app.isPackaged

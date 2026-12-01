@@ -25,6 +25,8 @@ const targetName = computed(() => {
   return tasks.groups[target.groupId]?.name ?? t('tasks.config.groupGone')
 })
 const nextRun = computed(() => (props.task.nextRunAt ? whenText(new Date(props.task.nextRunAt)) : '-'))
+const deviceArgsCount = computed(() => Object.keys(props.task.deviceArgs).length)
+const deviceArgsText = computed(() => JSON.stringify(props.task.deviceArgs, null, 2))
 
 const timeoutText = computed(() => {
   const seconds = props.task.timeoutSeconds
@@ -64,6 +66,16 @@ const rows = computed(() => [
       <div class="rounded-xl border border-white/5 bg-white/[0.03] p-4">
         <h4 class="mb-2 text-[11px] font-bold tracking-wider text-slate-500 uppercase">{{ t('tasks.config.args') }}</h4>
         <pre class="max-h-48 overflow-auto rounded-lg bg-[#080B14] p-3 font-code text-[11px] leading-5 text-slate-300 select-text">{{ task.args }}</pre>
+      </div>
+
+      <div class="rounded-xl border border-white/5 bg-white/[0.03] p-4">
+        <h4 class="mb-2 text-[11px] font-bold tracking-wider text-slate-500 uppercase">{{ t('tasks.config.deviceArgs') }}</h4>
+        <pre
+          v-if="deviceArgsCount"
+          class="max-h-48 overflow-auto rounded-lg bg-[#080B14] p-3 font-code text-[11px] leading-5 text-slate-300 select-text"
+          >{{ deviceArgsText }}</pre
+        >
+        <p v-else class="text-xs text-slate-500">{{ t('tasks.config.noDeviceArgs') }}</p>
       </div>
 
       <div class="space-y-3">

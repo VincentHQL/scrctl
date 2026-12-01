@@ -30,6 +30,7 @@ export function registerTaskIpc(manager: TaskManager, broadcast: (channel: strin
   ipcMain.handle(IPC.tasksRetryFailed, (_e, id: string) => manager.retryFailed(String(id)))
   ipcMain.handle(IPC.tasksClearFinished, (_e, id: string) => manager.clearFinished(String(id)))
   ipcMain.handle(IPC.tasksSyncGroups, (_e, groups: Record<string, TaskGroupInfo>) => manager.syncGroups(groups))
+  ipcMain.handle(IPC.tasksRenameDevice, (_e, from: string, to: string) => manager.renameDevice(String(from), String(to)))
   ipcMain.handle(IPC.tasksExportLog, async (e, id: string, serial?: string) => {
     const win = BrowserWindow.fromWebContents(e.sender)
     const options = {

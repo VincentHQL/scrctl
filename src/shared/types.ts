@@ -228,6 +228,12 @@ export interface TaskSchedule {
 
 export type TaskTarget = { kind: 'group'; groupId: string } | { kind: 'devices'; serials: string[] }
 
+/**
+ * Per-device overrides of the task arguments, keyed by device serial. A device's entries are merged
+ * over the task `args` at the top level, only for that device.
+ */
+export type TaskDeviceArgs = Record<string, Record<string, unknown>>
+
 /** A script project of the library, run on devices manually or on a schedule. */
 export interface TaskDef {
   id: string
@@ -238,6 +244,8 @@ export interface TaskDef {
   entry: string
   /** JSON object text, handed to the script as its arguments */
   args: string
+  /** overrides of `args` for single devices, see TaskDeviceArgs */
+  deviceArgs: TaskDeviceArgs
   target: TaskTarget
   schedule: TaskSchedule
   /** per device, 0 = no limit */
@@ -250,7 +258,11 @@ export interface TaskDef {
 }
 
 /** What the editor submits; the id is absent for a new task. */
-export type TaskInput = Omit<TaskDef, 'id' | 'createdAt' | 'lastScheduled'> & { id?: string }
+export type TaskInput = Omit<TaskDef, 'id' | 'createdAt' | 'lastScheduled' | 'deviceArgs'> & {
+  id?: string
+  /** absent means no overrides */
+  deviceArgs?: TaskDeviceArgs
+}
 
 export type TaskRunState = 'pending' | 'preparing' | 'running' | 'succeeded' | 'failed' | 'stopped'
 export type TaskTrigger = 'manual' | 'schedule' | 'retry'

@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { EditorState } from '@codemirror/state'
-import { EditorView } from '@codemirror/view'
+import * as monaco from 'monaco-editor'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { studioExtensions } from './editorTheme'
+import { applyTheme, editorOptions, languageOf, readProblems, THEME_NAME } from './monacoSetup'
 import type { ScriptProblem } from '@/stores/scripts'
 
 const props = defineProps<{
@@ -18,44 +17,84 @@ const emit = defineEmits<{
 }>()
 
 const host = ref<HTMLElement | null>(null)
-let view: EditorView | null = null
+let editor: monaco.editor.IStandaloneCodeEditor | null = null
+let model: monaco.editor.ITextModel | null = null
+let observer: MutationObserver | null = null
+const subscriptions: monaco.IDisposable[] = []
+let disposing = false
+let modelSeq = 0
+
+/** Theme and font are set on the document root, and a theme preview changes them without touching the store. */
+function refreshAppearance(): void {
+  if (!editor) return
+  applyTheme()
+  editor.updateOptions(editorOptions())
+}
 
 onMounted(() => {
   if (!host.value) return
-  view = new EditorView({
-    parent: host.value,
-    state: EditorState.create({
-      doc: props.initial,
-      extensions: studioExtensions(props.path, {
-        onChange: (text) => emit('change', text),
-        onCursor: (pos) => emit('cursor', pos),
-        onDiagnostics: (items) => emit('diagnostics', items),
-        onSave: () => emit('save')
-      })
-    })
+  // a unique URI per editor, so models of closed tabs never clash with the next one
+  const uri = monaco.Uri.from({
+    scheme: 'inmemory',
+    authority: 'scrctl',
+    path: `/${++modelSeq}/${props.path.replace(/^\/+/, '')}`
   })
-  view.focus()
-  const head = view.state.selection.main.head
-  const line = view.state.doc.lineAt(head)
-  emit('cursor', { line: line.number, col: head - line.from + 1 })
+  model = monaco.editor.createModel(props.initial, languageOf(props.path), uri)
+  applyTheme()
+  editor = monaco.editor.create(host.value, {
+    ...editorOptions(),
+    model,
+    theme: THEME_NAME
+  })
+
+  const current = model
+  const active = editor
+  subscriptions.push(
+    active.onDidChangeModelContent(() => emit('change', active.getValue())),
+    active.onDidChangeCursorPosition((event) =>
+      emit('cursor', { line: event.position.lineNumber, col: event.position.column })
+    ),
+    // diagnostics arrive asynchronously from the language workers, one update per batch of markers
+    monaco.editor.onDidChangeMarkers((uris) => {
+      if (disposing) return
+      if (uris.some((item) => item.toString() === current.uri.toString())) emit('diagnostics', readProblems(current))
+    })
+  )
+  // Ctrl/Cmd+S inside the editor; the window-level handler in ScriptStudioView covers the rest of the studio
+  active.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => emit('save'))
+
+  const position = active.getPosition() ?? { lineNumber: 1, column: 1 }
+  emit('cursor', { line: position.lineNumber, col: position.column })
+  // clears the problems of the previously open file; the workers report this file's markers later
+  emit('diagnostics', readProblems(current))
+  active.focus()
+
+  observer = new MutationObserver(refreshAppearance)
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] })
 })
 
 watch(
   () => props.jump?.token,
   () => {
     const jump = props.jump
-    if (!view || !jump) return
-    const lineNo = Math.min(Math.max(jump.line, 1), view.state.doc.lines)
-    const line = view.state.doc.line(lineNo)
-    const pos = Math.min(line.from + Math.max(jump.col, 1) - 1, line.to)
-    view.dispatch({ selection: { anchor: pos }, scrollIntoView: true })
-    view.focus()
+    if (!editor || !model || !jump) return
+    const position = model.validatePosition({ lineNumber: jump.line, column: Math.max(jump.col, 1) })
+    editor.setPosition(position)
+    editor.revealPositionInCenterIfOutsideViewport(position)
+    editor.focus()
   }
 )
 
 onUnmounted(() => {
-  view?.destroy()
-  view = null
+  disposing = true
+  observer?.disconnect()
+  observer = null
+  for (const subscription of subscriptions) subscription.dispose()
+  subscriptions.length = 0
+  editor?.dispose()
+  model?.dispose()
+  editor = null
+  model = null
 })
 </script>
 

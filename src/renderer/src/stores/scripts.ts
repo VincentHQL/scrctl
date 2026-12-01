@@ -1,8 +1,31 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { ScriptImportResult, ScriptNode, ScriptProject } from '@shared/types'
 import { t, tn } from '@/i18n'
 import { useUiStore } from '@/stores/ui'
+import { loadJson, saveJson } from './storage'
+
+/** sizes of the resizable studio panels, in CSS pixels */
+export interface StudioLayout {
+  /** width of the explorer, search and docs panel */
+  left: number
+  /** width of the AI assistant panel */
+  right: number
+  /** height of the console panel */
+  bottom: number
+}
+
+export const STUDIO_LAYOUT_DEFAULTS: StudioLayout = { left: 240, right: 280, bottom: 160 }
+const LAYOUT_KEY = 'scrctl.studio.layout'
+
+function savedLayout(): StudioLayout {
+  const saved = loadJson<Partial<Record<keyof StudioLayout, unknown>>>(LAYOUT_KEY, {})
+  const pick = (key: keyof StudioLayout): number => {
+    const value = saved[key]
+    return typeof value === 'number' && Number.isFinite(value) ? value : STUDIO_LAYOUT_DEFAULTS[key]
+  }
+  return { left: pick('left'), right: pick('right'), bottom: pick('bottom') }
+}
 
 export type LogLevel = 'INFO' | 'SUCCESS' | 'WARNING'
 export type StudioActivity = 'explorer' | 'search' | 'docs'
@@ -87,6 +110,12 @@ export const useScriptsStore = defineStore('scripts', () => {
   const showBottom = ref(true)
   const showRight = ref(true)
   const bottomMaximized = ref(false)
+  const layout = ref<StudioLayout>(savedLayout())
+  watch(layout, (value) => saveJson(LAYOUT_KEY, value), { deep: true })
+  /** back to the default size of one panel */
+  function resetLayout(key: keyof StudioLayout): void {
+    layout.value[key] = STUDIO_LAYOUT_DEFAULTS[key]
+  }
   const consoleTab = ref<ConsoleTab>('debug')
   const activity = ref<StudioActivity>('explorer')
   const deviceSerial = ref<string | null>(null)
@@ -549,6 +578,8 @@ export const useScriptsStore = defineStore('scripts', () => {
     showBottom,
     showRight,
     bottomMaximized,
+    layout,
+    resetLayout,
     consoleTab,
     activity,
     deviceSerial,

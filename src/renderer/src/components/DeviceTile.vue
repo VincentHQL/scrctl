@@ -128,7 +128,7 @@ function syncDecode(): void {
   // autoThrottle: nothing is decoded while the window is minimized or hidden
   const active = onScreen && (pageVisible || !settings.settings.autoThrottle) && !!handle
   if (active && !decoder) {
-    decoder = new H264Decoder({ hardware: false, onFrame: draw })
+    decoder = new H264Decoder({ hardware: false, onFrame: draw, onNeedKeyFrame: () => handle?.requestKeyFrame() })
   } else if (!active && decoder) {
     closeDecoder()
   }

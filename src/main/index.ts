@@ -30,7 +30,7 @@ import { parseAdbConfig } from '../shared/adb'
 import { runBatch } from './batch'
 import { DeviceManager } from './devices'
 import { listDeviceEncoders } from './scrcpy/encoders'
-import { jsrunnerFile } from './scrcpy/binary'
+import { jsrunnerFile, nativeLibsDir } from './scrcpy/binary'
 import { StreamManager } from './scrcpy/manager'
 import { startStatsSampler } from './system'
 import { demoTasks } from './tasks/demo'
@@ -38,6 +38,7 @@ import { registerTaskIpc } from './tasks/ipc'
 import { runScriptTest, stopScriptTest } from './scriptTest'
 import { DeviceRuns } from './tasks/deviceRuns'
 import { JsRunner } from './tasks/jsRunner'
+import { DeviceNatives } from './tasks/nativeLibs'
 import { TaskManager } from './tasks/manager'
 import { TerminalManager } from './terminal'
 import { MockRunner, type TaskRunner } from './tasks/runner'
@@ -222,6 +223,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.streamVisible, (e, serial: string, profile: StreamProfile, visible: boolean) => {
     streams.setVisible(e.sender, String(serial), profile, Boolean(visible))
   })
+  ipcMain.handle(IPC.streamKeyFrame, (e, serial: string, profile: StreamProfile) => {
+    streams.requestKeyFrame(e.sender, String(serial), profile)
+  })
   ipcMain.handle(
     IPC.controlSend,
     (_e, targets: { serial: string; profile: StreamProfile }[], event: ControlEvent, mirror?: boolean) =>
@@ -399,6 +403,7 @@ app.whenReady().then(() => {
     : new JsRunner({
         adb: { run: runAdb, spawn: spawnAdb },
         jarFile: jsrunnerFile(),
+        natives: new DeviceNatives({ adb: { run: runAdb }, root: nativeLibsDir() }),
         scriptsRoot: () => scripts.getRoot()
       })
   tasks = new TaskManager({

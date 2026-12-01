@@ -38,6 +38,7 @@ const api: ScrctlApi = {
     stop: (serial, profile) => ipcRenderer.invoke(IPC.streamStop, serial, profile),
     setVisible: (serial, profile, visible) =>
       ipcRenderer.invoke(IPC.streamVisible, serial, profile, visible),
+    requestKeyFrame: (serial, profile) => ipcRenderer.invoke(IPC.streamKeyFrame, serial, profile),
     onPacket: (cb) => subscribe(IPC.streamPacket, cb),
     onEvent: (cb) => subscribe(IPC.streamEvent, cb)
   },
@@ -100,6 +101,7 @@ const api: ScrctlApi = {
     retryFailed: (id) => ipcRenderer.invoke(IPC.tasksRetryFailed, id),
     clearFinished: (id) => ipcRenderer.invoke(IPC.tasksClearFinished, id),
     syncGroups: (groups) => ipcRenderer.invoke(IPC.tasksSyncGroups, groups),
+    renameDevice: (from, to) => ipcRenderer.invoke(IPC.tasksRenameDevice, from, to),
     exportLog: (id, serial) => ipcRenderer.invoke(IPC.tasksExportLog, id, serial)
   },
 

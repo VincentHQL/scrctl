@@ -4,7 +4,6 @@ export default {
     openFromLeft: '从左侧打开一个文件',
     plainText: '纯文本',
     noFileOpen: '未打开文件',
-    syntaxError: '语法错误',
     closeUnsavedTitle: '关闭未保存的文件',
     closeUnsavedMessage: '{name} 有未保存的修改,关闭后会丢失。',
     saveFirstTitle: '保存修改',

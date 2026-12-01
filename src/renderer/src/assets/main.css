@@ -123,7 +123,7 @@ html.theme-switching * {
 :root {
   color-scheme: dark;
 
-  /* script editor (see components/studio/editorTheme.ts) */
+  /* script editor (see components/studio/monacoSetup.ts) */
   --ed-bg: #0b0f1a;
   --ed-fg: #e2e8f0;
   --ed-gutter: #64748b;

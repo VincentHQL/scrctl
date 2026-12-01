@@ -22,6 +22,8 @@ function ensureListening(): void {
 
 export interface StreamHandle {
   setVisible(visible: boolean): void
+  /** asks the device for a key frame now (the decoder lost the picture) */
+  requestKeyFrame(): void
   /** `mirror` also replays the event on the group sync devices (when sync is on). */
   send(event: ControlEvent, mirror?: boolean): void
   close(): void
@@ -44,6 +46,9 @@ export function openStream(serial: string, profile: StreamProfile, hooks: Stream
   return {
     setVisible(visible) {
       if (!closed) void window.scrctl.stream.setVisible(serial, profile, visible)
+    },
+    requestKeyFrame() {
+      if (!closed) void window.scrctl.stream.requestKeyFrame(serial, profile)
     },
     send(event, mirror = false) {
       if (!closed) void window.scrctl.control.send([{ serial, profile }], event, mirror)

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { TaskManager, type TaskManagerDeps } from '../src/main/tasks/manager.ts'
 import { MockRunner, UnavailableRunner, type TaskRunContext, type TaskRunner, type TaskRunOutcome } from '../src/main/tasks/runner.ts'
-import { parseArgs, validateTaskInput } from '../src/main/tasks/validate.ts'
+import { argsForDevice, cleanDeviceArgs, parseArgs, validateDeviceArgs, validateTaskInput } from '../src/main/tasks/validate.ts'
 import type { TaskInput, TaskRunView } from '../src/shared/types.ts'
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
@@ -508,4 +508,131 @@ test('MockRunner can fail, and stopping it ends the run', async () => {
   await tick()
   slow.manager.stop(t2.id)
   assert.equal(runOf(slow.manager, 'a')?.state, 'stopped')
+})
+
+test('argsForDevice applies the device overrides on top of the task arguments, and always sets the serial last', () => {
+  const base = { count: 3, resourcePlan: 'basic', keep: { a: 1 } }
+  assert.deepEqual(argsForDevice(base, undefined, 'a'), { count: 3, resourcePlan: 'basic', keep: { a: 1 }, _serial: 'a' })
+  assert.deepEqual(argsForDevice(base, { resourcePlan: 'full', count: null }, 'b'), {
+    count: null,
+    resourcePlan: 'full',
+    keep: { a: 1 },
+    _serial: 'b'
+  })
+  // an override cannot make a device believe it is another one
+  assert.equal(argsForDevice(base, { _serial: 'x' }, 'b')._serial, 'b')
+  // the task arguments themselves are never changed
+  assert.deepEqual(base, { count: 3, resourcePlan: 'basic', keep: { a: 1 } })
+})
+
+test('cleanDeviceArgs drops serials without any entry', () => {
+  assert.deepEqual(cleanDeviceArgs({ a: {}, b: { resourcePlan: 'full' } }), { b: { resourcePlan: 'full' } })
+  assert.deepEqual(cleanDeviceArgs(undefined), {})
+})
+
+test('validateDeviceArgs checks the shape, and the serials against the target devices', () => {
+  const devices = { kind: 'devices' as const, serials: ['a', 'b'] }
+  assert.equal(validateDeviceArgs({}, devices), null)
+  assert.equal(validateDeviceArgs({ a: { resourcePlan: 'full' } }, devices), null)
+  assert.match(validateDeviceArgs([], devices) ?? '', /设备覆盖必须是 JSON 对象/)
+  assert.match(validateDeviceArgs({ a: [1] }, devices) ?? '', /设备 a 的覆盖必须是 JSON 对象/)
+  assert.match(validateDeviceArgs({ a: 'x' }, devices) ?? '', /设备 a 的覆盖必须是 JSON 对象/)
+  assert.match(validateDeviceArgs({ z: {} }, devices) ?? '', /设备 z 不在目标设备中/)
+  // group members are only known in the window, so the serial is not checked against them here
+  assert.equal(validateDeviceArgs({ z: {} }, { kind: 'group', groupId: 'g1' }), null)
+})
+
+test('validateTaskInput rejects overrides for devices outside the task target', () => {
+  assert.equal(validateTaskInput(input({ deviceArgs: { a: { resourcePlan: 'full' } } })), null)
+  assert.equal(validateTaskInput(input()), null, 'an input without overrides is fine')
+  assert.match(validateTaskInput(input({ deviceArgs: { zzz: {} } })) ?? '', /设备 zzz 不在目标设备中/)
+  assert.equal(validateTaskInput(input({ target: { kind: 'group', groupId: 'g1' }, deviceArgs: { zzz: {} } })), null)
+})
+
+test('save keeps only the overrides that have entries', () => {
+  const { manager } = make()
+  const task = manager.save(input({ deviceArgs: { a: {}, b: { resourcePlan: 'full' } } }))
+  assert.deepEqual(task.deviceArgs, { b: { resourcePlan: 'full' } })
+  assert.deepEqual(manager.snapshot().tasks[0].deviceArgs, { b: { resourcePlan: 'full' } })
+})
+
+test('each device gets the task arguments with its own overrides, and its own serial', async () => {
+  const { manager, runner } = make({ maxConcurrent: 8 })
+  const task = manager.save(input({ args: '{"count":3,"resourcePlan":"basic"}', deviceArgs: { b: { resourcePlan: 'full', count: 9 } } }))
+  await manager.run(task.id)
+  await tick()
+
+  assert.deepEqual(runner.contexts.get('a')?.args, { count: 3, resourcePlan: 'basic', _serial: 'a' })
+  assert.deepEqual(runner.contexts.get('b')?.args, { count: 9, resourcePlan: 'full', _serial: 'b' })
+  assert.deepEqual(runner.contexts.get('c')?.args, { count: 3, resourcePlan: 'basic', _serial: 'c' })
+  assert.equal(manager.snapshot().tasks[0].args, '{"count":3,"resourcePlan":"basic"}', 'the shared arguments stay as they are')
+})
+
+test('tasks saved before per-device arguments load with no overrides', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'scrctl-tasks-'))
+  try {
+    const file = join(dir, 'tasks.json')
+    const old = {
+      id: 't-old',
+      name: '旧任务',
+      project: 'SCR-DOUYIN-082',
+      entry: 'src/main_flow.js',
+      args: '{}',
+      target: { kind: 'devices', serials: ['a'] },
+      schedule: { kind: 'manual', enabled: false },
+      timeoutSeconds: 0,
+      retries: 0,
+      createdAt: '2026-01-01T00:00:00.000Z'
+    }
+    await writeFile(file, JSON.stringify({ version: 1, tasks: [old], history: [], groups: {} }))
+    const { manager } = make({ file })
+    assert.equal(manager.snapshot().tasks.length, 1)
+    assert.deepEqual(manager.snapshot().tasks[0].deviceArgs, {})
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('MockRunner shows each device its own arguments and serial when the script starts', async () => {
+  const { manager } = make({ runner: new MockRunner({ failureRate: 0, speed: 0.001 }), maxConcurrent: 8 })
+  const task = manager.save(input({ deviceArgs: { b: { resourcePlan: 'full' } } }))
+  await manager.run(task.id, { serials: ['a', 'b'] })
+  for (let i = 0; i < 200 && (runOf(manager, 'a')?.state !== 'succeeded' || runOf(manager, 'b')?.state !== 'succeeded'); i++) {
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  const startLine = (serial: string): string => manager.logs(task.id).find((r) => r.serial === serial && r.line.text.startsWith('脚本启动'))?.line.text ?? ''
+  assert.match(startLine('a'), /"_serial":"a"/)
+  assert.doesNotMatch(startLine('a'), /resourcePlan/)
+  assert.match(startLine('b'), /"resourcePlan":"full"/)
+  assert.match(startLine('b'), /"_serial":"b"/)
+  assert.match(startLine('b'), /"count":3/, 'the shared arguments are kept')
+})
+
+test('renameDevice moves a target and its override to the new serial, and keeps an override the new serial already has', () => {
+  const { manager } = make()
+  manager.save(input({ target: { kind: 'devices', serials: ['a', 'b'] }, deviceArgs: { a: { count: 1 }, b: { count: 2 } } }))
+
+  manager.renameDevice('a', 'x')
+  const [moved] = manager.snapshot().tasks
+  assert.deepEqual(moved.target, { kind: 'devices', serials: ['x', 'b'] })
+  assert.deepEqual(moved.deviceArgs, { x: { count: 1 }, b: { count: 2 } })
+
+  // the new serial already has its own override: that one wins, the old entry is dropped
+  manager.renameDevice('b', 'x')
+  const [merged] = manager.snapshot().tasks
+  assert.deepEqual(merged.target, { kind: 'devices', serials: ['x'] })
+  assert.deepEqual(merged.deviceArgs, { x: { count: 1 } })
+
+  // a serial that no task uses changes nothing
+  manager.renameDevice('nope', 'y')
+  assert.deepEqual(manager.snapshot().tasks[0].deviceArgs, { x: { count: 1 } })
+})
+
+test('renameDevice leaves group targets alone, the groups follow the device in the window', () => {
+  const { manager } = make()
+  manager.save(input({ target: { kind: 'group', groupId: 'g1' }, deviceArgs: { a: { count: 1 } } }))
+  manager.renameDevice('a', 'x')
+  const [task] = manager.snapshot().tasks
+  assert.deepEqual(task.target, { kind: 'group', groupId: 'g1' })
+  assert.deepEqual(task.deviceArgs, { x: { count: 1 } })
 })

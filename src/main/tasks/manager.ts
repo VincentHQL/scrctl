@@ -24,7 +24,7 @@ import { TaskQueue } from '../queue.ts'
 import { DeviceRuns } from './deviceRuns.ts'
 import type { TaskRunContext, TaskRunner, TaskRunOutcome } from './runner.ts'
 import { emptyTaskState, loadTaskState, saveTaskState } from './store.ts'
-import { parseArgs, validateTaskInput } from './validate.ts'
+import { argsForDevice, cleanDeviceArgs, parseArgs, validateTaskInput } from './validate.ts'
 
 export const MAX_LOG_LINES = 2000
 export const MAX_HISTORY_PER_TASK = 50
@@ -260,6 +260,7 @@ export class TaskManager extends EventEmitter {
       project: input.project,
       entry: input.entry,
       args: input.args.trim() === '' ? '{}' : input.args.trim(),
+      deviceArgs: cleanDeviceArgs(input.deviceArgs),
       target: cleanTarget(input.target),
       schedule: cleanSchedule(input.schedule),
       timeoutSeconds: input.timeoutSeconds,
@@ -322,6 +323,30 @@ export class TaskManager extends EventEmitter {
   }
 
   /* ---------- device groups ---------- */
+
+  /**
+   * A device came back under a new serial (wireless debugging changed its port). Its tasks follow it:
+   * the target and the per-device overrides move to the new serial. An override the new serial already
+   * has is kept.
+   */
+  renameDevice(from: string, to: string): void {
+    if (!from || !to || from === to) return
+    let changed = false
+    for (const task of this.tasks) {
+      if (task.target.kind === 'devices' && task.target.serials.includes(from)) {
+        task.target = { kind: 'devices', serials: [...new Set(task.target.serials.map((s) => (s === from ? to : s)))] }
+        changed = true
+      }
+      if (Object.prototype.hasOwnProperty.call(task.deviceArgs, from)) {
+        const { [from]: moved, ...rest } = task.deviceArgs
+        task.deviceArgs = { ...rest, [to]: Object.prototype.hasOwnProperty.call(rest, to) ? rest[to] : moved }
+        changed = true
+      }
+    }
+    if (!changed) return
+    this.persist()
+    this.emitChanged()
+  }
 
   /** A window reports the device groups; scheduled runs resolve group targets with them. */
   syncGroups(groups: Record<string, TaskGroupInfo>): void {
@@ -480,7 +505,9 @@ export class TaskManager extends EventEmitter {
       run.timer.unref()
     }
 
-    const args = parseArgs(task.args) ?? {}
+    // the task arguments are the same for every device; the device's own overrides are applied per run
+    const taskArgs = parseArgs(task.args) ?? {}
+    const args = argsForDevice(taskArgs, task.deviceArgs[run.serial], run.serial)
     const attempts = task.retries + 1
     for (let attempt = 1; attempt <= attempts; attempt++) {
       run.attempt = attempt

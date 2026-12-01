@@ -5,7 +5,6 @@ const studio: typeof zhCN = {
     openFromLeft: 'Open a file from the left',
     plainText: 'Plain text',
     noFileOpen: 'No file open',
-    syntaxError: 'Syntax error',
     closeUnsavedTitle: 'Close unsaved file',
     closeUnsavedMessage: '{name} has unsaved changes that will be lost.',
     saveFirstTitle: 'Save changes',

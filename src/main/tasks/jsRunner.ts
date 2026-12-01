@@ -7,6 +7,7 @@ import { join, resolve, sep } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { tr } from '../../shared/i18n.ts'
 import type { TaskLogLevel, TaskRunnerInfo } from '../../shared/types'
+import { NativeSyncError, type NativeInstaller } from './nativeLibs.ts'
 import type { TaskRunContext, TaskRunner, TaskRunOutcome } from './runner.ts'
 
 /** The adb calls the runner makes; `runAdb` and `spawnAdb` of adb.ts satisfy it, tests bring their own. */
@@ -24,11 +25,13 @@ export interface JsRunnerOptions {
   /** where on the device a run puts its files, one sub directory per run */
   remoteBase?: string
   fileExists?: (path: string) => boolean
+  /** puts the OpenCV and OCR libraries on the device before a run; without it nothing is installed */
+  natives?: NativeInstaller
   /** a fresh id per run, so each run has its own device folder (tests pin it) */
   newRunId?: () => string
 }
 
-/** What the engine prints on stdout, one JSON object per line (see Out.java of the jsrunner). */
+/** What the engine prints on stdout, one JSON object per line (see Out.kt of the jsrunner). */
 export type RunnerEvent =
   | { kind: 'log'; level: TaskLogLevel; text: string }
   | { kind: 'error'; message: string; file?: string; line?: number; stack?: string }
@@ -136,14 +139,16 @@ export class JsRunner implements TaskRunner {
   private readonly scriptsRoot: () => string | null
   private readonly remoteBase: string
   private readonly fileExists: (path: string) => boolean
+  private readonly natives: NativeInstaller | null
   private readonly newRunId: () => string
 
   constructor(options: JsRunnerOptions) {
     this.adb = options.adb
     this.jarFile = options.jarFile
     this.scriptsRoot = options.scriptsRoot
-    this.remoteBase = options.remoteBase ?? '/data/local/tmp/scrctl'
+    this.remoteBase = options.remoteBase ?? '/data/local/tmp/.scrctl'
     this.fileExists = options.fileExists ?? existsSync
+    this.natives = options.natives ?? null
     this.newRunId = options.newRunId ?? (() => randomBytes(4).toString('hex'))
   }
 
@@ -177,6 +182,7 @@ export class JsRunner implements TaskRunner {
     const local = await mkdtemp(join(tmpdir(), 'scrctl-run-'))
     try {
       ctx.log('sys', tr('runner.pushing'))
+      await this.natives?.ensure(serial, signal, (level, text) => ctx.log(level, text))
       const argsFile = join(local, 'args.json')
       await writeFile(argsFile, JSON.stringify(ctx.args), 'utf8')
 
@@ -196,7 +202,7 @@ export class JsRunner implements TaskRunner {
 
       return await this.execute(ctx, remote)
     } catch (error) {
-      if (error instanceof StepFailed) return { ok: false, result: error.message }
+      if (error instanceof StepFailed || error instanceof NativeSyncError) return { ok: false, result: error.message }
       throw error
     } finally {
       // the engine's own watcher covers a dead host; this covers a watcher that never started
@@ -218,7 +224,7 @@ export class JsRunner implements TaskRunner {
     const { signal, serial, task } = ctx
     const command =
       `echo $$ > ${remote}/pid; ` +
-      `CLASSPATH=${remote}/js.jar exec app_process / com.scrctl.engine.Main ${remote}/project ` +
+      `CLASSPATH=${remote}/js.jar exec app_process / com.scrctl.jsrunner.Main ${remote}/project ` +
       `${shellQuote(`--entry=${task.entry}`)} --args=${remote}/args.json`
 
     ctx.log('sys', tr('runner.starting', { path: `${task.project}/${task.entry}` }))

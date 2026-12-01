@@ -2,7 +2,7 @@ import { tr } from '../shared/i18n.ts'
 import type { TaskDef, TaskLogLevel } from '../shared/types'
 import { DeviceRuns } from './tasks/deviceRuns.ts'
 import type { TaskRunner } from './tasks/runner.ts'
-import { isSafeEntry } from './tasks/validate.ts'
+import { argsForDevice, isSafeEntry } from './tasks/validate.ts'
 
 const PROJECT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/
 
@@ -45,6 +45,7 @@ export async function runScriptTest(
     project: request.project,
     entry: request.entry,
     args: '{}',
+    deviceArgs: {},
     target: { kind: 'devices', serials: [request.serial] },
     schedule: { kind: 'manual', enabled: false },
     timeoutSeconds: 0,
@@ -55,7 +56,8 @@ export async function runScriptTest(
     return await runner.run({
       task,
       serial: request.serial,
-      args: {},
+      // same as a task run on this device: the script always learns its serial
+      args: argsForDevice({}, undefined, request.serial),
       signal: controller.signal,
       running: () => undefined,
       progress: () => undefined,
