@@ -54,8 +54,6 @@ export default {
     appsNoMore: '已显示全部'
   },
   assistant: {
-    notConnected: '尚未接入',
-    notConnectedReply: 'AI 助手尚未接入,这条消息没有发送。',
     send: '发送'
   },
   placeholder: {

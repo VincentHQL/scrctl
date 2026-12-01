@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActivityBar from '@/components/studio/ActivityBar.vue'
 import SplitHandle from '@/components/studio/SplitHandle.vue'
@@ -7,9 +7,11 @@ import AiAssistantPanel from '@/components/studio/AiAssistantPanel.vue'
 import Breadcrumbs from '@/components/studio/Breadcrumbs.vue'
 import CodeEditor from '@/components/studio/CodeEditor.vue'
 import ConsolePanel from '@/components/studio/ConsolePanel.vue'
+import DiffReview from '@/components/studio/DiffReview.vue'
 import DocsPanel from '@/components/studio/DocsPanel.vue'
 import EditorTabs from '@/components/studio/EditorTabs.vue'
 import ExplorerPanel from '@/components/studio/ExplorerPanel.vue'
+import GraphicHelperPanel from '@/components/studio/GraphicHelperPanel.vue'
 import SearchPanel from '@/components/studio/SearchPanel.vue'
 import StudioStatusBar from '@/components/studio/StudioStatusBar.vue'
 import StudioTitleBar from '@/components/studio/StudioTitleBar.vue'
@@ -17,11 +19,25 @@ import ProjectPicker from '@/components/studio/ProjectPicker.vue'
 import WorkspacePrompt from '@/components/studio/WorkspacePrompt.vue'
 import PromptDialog from '@/components/PromptDialog.vue'
 import { useDevicesStore } from '@/stores/devices'
+import { useAssistantStore } from '@/stores/assistant'
 import { scriptError, useScriptsStore } from '@/stores/scripts'
 import { useUiStore } from '@/stores/ui'
 
 const { t } = useI18n()
 const scripts = useScriptsStore()
+const assistant = useAssistantStore()
+/** the file change of the assistant that waits for a decision, shown over the editor */
+const reviewing = computed(() => {
+  const proposal = assistant.review?.proposal
+  return proposal?.kind === 'write' ? proposal : null
+})
+// a conversation belongs to the project being edited: leaving it starts a new one
+watch(
+  () => scripts.stage,
+  (stage) => {
+    if (stage !== 'editing') assistant.reset()
+  }
+)
 const devices = useDevicesStore()
 const ui = useUiStore()
 
@@ -81,6 +97,7 @@ function onUnload(event: BeforeUnloadEvent): void {
 onMounted(async () => {
   document.addEventListener('keydown', onKeydown)
   window.addEventListener('beforeunload', onUnload)
+  assistant.init()
   await devices.init()
   const online = devices.list.find((device) => device.state === 'online')
   scripts.deviceSerial = online?.serial ?? devices.list[0]?.serial ?? null
@@ -94,6 +111,7 @@ onMounted(async () => {
 onUnmounted(() => {
   document.removeEventListener('keydown', onKeydown)
   window.removeEventListener('beforeunload', onUnload)
+  assistant.dispose()
   scripts.dispose()
 })
 </script>
@@ -108,20 +126,31 @@ onUnmounted(() => {
       <div v-if="scripts.showLeft" class="flex min-h-0 shrink-0" :style="{ width: scripts.layout.left + 'px' }">
         <ExplorerPanel v-if="scripts.activity === 'explorer'" />
         <SearchPanel v-else-if="scripts.activity === 'search'" />
+        <GraphicHelperPanel v-else-if="scripts.activity === 'graphic'" />
         <DocsPanel v-else-if="scripts.activity === 'docs'" />
         <SplitHandle direction="x" @drag="resizeLeft" @reset="scripts.resetLayout('left')" />
       </div>
       <main ref="column" class="flex min-w-0 flex-1 flex-col">
         <EditorTabs />
         <Breadcrumbs />
-        <div ref="editorArea" v-show="!scripts.bottomMaximized" class="min-h-0 flex-1">
+        <div ref="editorArea" v-show="!scripts.bottomMaximized" class="relative min-h-0 flex-1">
+          <DiffReview
+            v-if="reviewing && assistant.review"
+            :key="assistant.review.id"
+            :proposal="reviewing"
+            @accept="assistant.decide(assistant.review.id, true)"
+            @reject="assistant.decide(assistant.review.id, false)"
+          />
           <CodeEditor
             v-if="scripts.activeTab"
             :key="scripts.activeTab.id"
             :path="scripts.activeTab.path"
             :initial="scripts.activeTab.content"
             :jump="scripts.jump"
+            :tab-id="scripts.activeTab.id"
+            :external="scripts.externalEdit"
             @change="scripts.updateContent"
+            @selection="scripts.setSelection"
             @cursor="scripts.setCursor"
             @diagnostics="scripts.setProblems"
             @save="saveActive"

@@ -9,17 +9,9 @@ const scripts = useScriptsStore()
 const items = computed<{ id: StudioActivity; icon: string; title: string }[]>(() => [
   { id: 'explorer', icon: 'files', title: t('studio.activity.explorer') },
   { id: 'search', icon: 'search', title: t('studio.activity.search') },
+  { id: 'graphic', icon: 'colorize', title: t('studio.activity.graphic') },
   { id: 'docs', icon: 'menu_book', title: t('studio.activity.docs') }
 ])
-
-function select(id: StudioActivity): void {
-  if (scripts.activity === id && scripts.showLeft) {
-    scripts.showLeft = false
-    return
-  }
-  scripts.activity = id
-  scripts.showLeft = true
-}
 </script>
 
 <template>
@@ -35,7 +27,7 @@ function select(id: StudioActivity): void {
             ? 'border-primary bg-primary/10 text-blue-300'
             : 'border-transparent text-slate-500 hover:text-white'
         "
-        @click="select(item.id)"
+        @click="scripts.setActivity(item.id)"
       >
         <span class="material-symbols-outlined text-[22px]">{{ item.icon }}</span>
       </button>

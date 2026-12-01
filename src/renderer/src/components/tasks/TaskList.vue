@@ -63,7 +63,7 @@ function toggle(task: TaskView): void {
 </script>
 
 <template>
-  <aside class="flex w-[300px] shrink-0 flex-col border-r border-white/5 bg-[#080B14]">
+  <aside class="flex min-w-0 flex-1 flex-col border-r border-white/5 bg-[#080B14]">
     <div class="space-y-2.5 p-3">
       <div class="relative">
         <span class="material-symbols-outlined absolute top-1/2 left-2.5 -translate-y-1/2 text-base text-slate-500">search</span>

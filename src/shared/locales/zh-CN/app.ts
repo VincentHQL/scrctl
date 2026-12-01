@@ -6,10 +6,7 @@ export default {
     save: '保存',
     close: '关闭',
     delete: '删除',
-    create: '创建',
-    confirm: '确认',
-    back: '返回',
-    unknown: '未知'
+    create: '创建'
   },
   toolbar: {
     basic: '基础控制',
@@ -18,6 +15,8 @@ export default {
     selectAll: '全选',
     deselectAll: '取消全选',
     reboot: '重启',
+    reconnect: '重连',
+    reconnectTitle: '重新连接所选的不在线设备',
     disconnect: '断开',
     disconnectTitle: '断开所选无线设备的 adb 连接',
     delete: '删除',
@@ -51,7 +50,7 @@ export default {
     viewList: '列表详情视图'
   },
   sidebar: {
-    appName: '群控专家系统',
+    appName: 'scrctl',
     deviceViews: '设备视图',
     allDevices: '所有设备',
     ungrouped: '未分组设备',

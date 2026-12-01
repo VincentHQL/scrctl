@@ -56,8 +56,6 @@ const devices: typeof zhCN = {
     appsNoMore: 'All apps shown'
   },
   assistant: {
-    notConnected: 'Not connected',
-    notConnectedReply: 'The AI assistant is not connected yet, this message was not sent.',
     send: 'Send'
   },
   placeholder: {

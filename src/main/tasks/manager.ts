@@ -197,8 +197,14 @@ export class TaskManager extends EventEmitter {
       history: this.history,
       groups: this.groups,
       runner: this.deps.runner.info,
-      maxConcurrent: this.deps.maxConcurrent ?? MAX_CONCURRENT_TASK_RUNS
+      maxConcurrent: this.queue.concurrency
     }
+  }
+
+  /** Changes how many runs go at the same time; takes effect at once, without a restart. */
+  setMaxConcurrent(maxConcurrent: number): void {
+    this.queue.setConcurrency(maxConcurrent)
+    this.emitChanged()
   }
 
   /** All log lines of a task, oldest first, tagged with their device. */

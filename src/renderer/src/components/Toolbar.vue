@@ -74,6 +74,9 @@ const groupSelectClass = `${selectClass} min-w-0 max-w-48 truncate`
           <button :class="groupButton" @click="batch('reboot', true)">
             <span class="material-symbols-outlined text-sm">restart_alt</span> {{ t('toolbar.reboot') }}
           </button>
+          <button :class="groupButton" :title="t('toolbar.reconnectTitle')" @click="batch('reconnect', true)">
+            <span class="material-symbols-outlined text-sm">sync</span> {{ t('toolbar.reconnect') }}
+          </button>
           <button :class="groupButton" :title="t('toolbar.disconnectTitle')" @click="batch('disconnect', true)">
             <span class="material-symbols-outlined text-sm">link_off</span> {{ t('toolbar.disconnect') }}
           </button>

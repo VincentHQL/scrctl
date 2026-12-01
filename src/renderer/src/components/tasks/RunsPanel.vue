@@ -7,6 +7,7 @@ import { useNow } from '@/services/useNow'
 import { useDevicesStore } from '@/stores/devices'
 import { useTasksStore } from '@/stores/tasks'
 import { useUiStore } from '@/stores/ui'
+import SplitHandle from '@/components/studio/SplitHandle.vue'
 import LogPanel from './LogPanel.vue'
 
 const props = defineProps<{ task: TaskView }>()
@@ -18,6 +19,17 @@ const ui = useUiStore()
 const now = useNow()
 
 const checked = ref<Set<string>>(new Set())
+
+/** the log stays at least this tall, and the run list keeps at least this much room */
+const LOG_MIN = 120
+const RUNS_MIN = 140
+const runsBox = ref<HTMLElement | null>(null)
+
+function resizeLog(delta: number): void {
+  const room = (runsBox.value?.clientHeight ?? 0) + tasks.layout.log
+  const max = room - RUNS_MIN
+  tasks.layout.log = Math.max(LOG_MIN, Math.min(tasks.layout.log - delta, Math.max(LOG_MIN, max)))
+}
 const focusSerial = ref<string | null>(null)
 watch(
   () => props.task.id,
@@ -95,7 +107,7 @@ const pillBase = 'flex items-center gap-1 rounded-md px-2.5 py-1.5 text-slate-40
     </p>
   </div>
 
-  <template v-else>
+  <div v-else class="flex min-h-0 flex-1 flex-col">
     <div class="flex shrink-0 items-center justify-between gap-3 px-5 py-2.5 whitespace-nowrap">
       <div class="flex items-center gap-1.5 text-[11px]">
         <span
@@ -120,7 +132,7 @@ const pillBase = 'flex items-center gap-1 rounded-md px-2.5 py-1.5 text-slate-40
       </div>
     </div>
 
-    <div class="custom-scrollbar min-h-0 flex-[11] overflow-auto border-y border-white/5">
+    <div ref="runsBox" class="custom-scrollbar min-h-0 flex-1 overflow-auto border-y border-white/5">
       <table class="w-full text-left text-xs whitespace-nowrap">
         <thead class="sticky top-0 z-10 bg-background-dark text-[10px] font-bold tracking-wider text-slate-500 uppercase">
           <tr>
@@ -213,6 +225,9 @@ const pillBase = 'flex items-center gap-1 rounded-md px-2.5 py-1.5 text-slate-40
       </table>
     </div>
 
-    <LogPanel :task-id="task.id" :serial="focusSerial" @clear-focus="focusSerial = null" />
-  </template>
+    <div class="flex min-h-0 shrink-0 flex-col" :style="{ height: tasks.layout.log + 'px' }">
+      <SplitHandle direction="y" @drag="resizeLog" @reset="tasks.resetLayout('log')" />
+      <LogPanel class="min-h-0 flex-1" :task-id="task.id" :serial="focusSerial" @clear-focus="focusSerial = null" />
+    </div>
+  </div>
 </template>

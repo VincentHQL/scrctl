@@ -40,6 +40,34 @@ test('lists only first-level folders that hold a project.json', async () => {
   })
 })
 
+test('reads the args defaults and the argsSchema of a project for the task form', async () => {
+  await withLibrary(async (root, lib) => {
+    await mkdir(join(root, 'form'))
+    await writeFile(
+      join(root, 'form', 'project.json'),
+      JSON.stringify({ id: 'form', args: { a: 1 }, argsSchema: { a: { label: 'A' } } })
+    )
+    assert.deepEqual(await lib.readArgsSpec('form'), { defaults: { a: 1 }, schema: { a: { label: 'A' } } })
+
+    await mkdir(join(root, 'wrong-types'))
+    await writeFile(join(root, 'wrong-types', 'project.json'), JSON.stringify({ args: [1], argsSchema: 'x' }))
+    assert.deepEqual(await lib.readArgsSpec('wrong-types'), { defaults: {}, schema: {} })
+
+    await mkdir(join(root, 'broken'))
+    await writeFile(join(root, 'broken', 'project.json'), '{ not json')
+    assert.deepEqual(await lib.readArgsSpec('broken'), { defaults: {}, schema: {} })
+
+    await mkdir(join(root, 'no-manifest'))
+    assert.deepEqual(await lib.readArgsSpec('no-manifest'), { defaults: {}, schema: {} })
+
+    await mkdir(join(root, 'huge'))
+    await writeFile(join(root, 'huge', 'project.json'), JSON.stringify({ args: { a: 'x'.repeat(MAX_SCRIPT_BYTES) } }))
+    assert.deepEqual(await lib.readArgsSpec('huge'), { defaults: {}, schema: {} })
+
+    await assert.rejects(lib.readArgsSpec('../outside'))
+  })
+})
+
 test('an empty workspace has no projects and nothing is seeded into it', async () => {
   await withLibrary(async (root, lib) => {
     assert.deepEqual(await lib.listProjects(), [])

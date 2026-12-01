@@ -61,15 +61,3 @@ export function openStream(serial: string, profile: StreamProfile, hooks: Stream
     }
   }
 }
-
-/** Sends one control event to many devices that currently stream (group control). */
-export function broadcastControl(
-  serials: string[],
-  profile: StreamProfile,
-  event: ControlEvent
-): Promise<number> {
-  return window.scrctl.control.send(
-    serials.map((serial) => ({ serial, profile })),
-    event
-  )
-}

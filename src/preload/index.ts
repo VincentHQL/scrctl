@@ -30,7 +30,8 @@ const api: ScrctlApi = {
     listApps: (serial, request) => ipcRenderer.invoke(IPC.devicesListApps, serial, request),
     onAppIcon: (cb) => subscribe(IPC.devicesAppIcon, cb),
     batch: (req) => ipcRenderer.invoke(IPC.devicesBatch, req),
-    onBatchProgress: (cb) => subscribe(IPC.devicesBatchProgress, cb)
+    onBatchProgress: (cb) => subscribe(IPC.devicesBatchProgress, cb),
+    screenshot: (serial) => ipcRenderer.invoke(IPC.devicesScreenshot, serial)
   },
 
   stream: {
@@ -59,6 +60,7 @@ const api: ScrctlApi = {
     onWorkspaceChange: (cb) => subscribe(IPC.scriptsWorkspaceChanged, cb),
     list: () => ipcRenderer.invoke(IPC.scriptsList),
     tree: (project) => ipcRenderer.invoke(IPC.scriptsTree, project),
+    argsSpec: (project) => ipcRenderer.invoke(IPC.scriptsArgsSpec, project),
     read: (project, file) => ipcRenderer.invoke(IPC.scriptsRead, project, file),
     write: (project, file, content) => ipcRenderer.invoke(IPC.scriptsWrite, project, file, content),
     createFile: (project, file) => ipcRenderer.invoke(IPC.scriptsCreateFile, project, file),
@@ -77,6 +79,15 @@ const api: ScrctlApi = {
     onTestLog: (cb) => subscribe(IPC.scriptsTestLog, cb)
   },
 
+  ai: {
+    getConfig: () => ipcRenderer.invoke(IPC.aiGetConfig),
+    setConfig: (config) => ipcRenderer.invoke(IPC.aiSetConfig, config),
+    test: (config) => ipcRenderer.invoke(IPC.aiTest, config),
+    chat: (request) => ipcRenderer.invoke(IPC.aiChat, request),
+    abort: (id) => ipcRenderer.invoke(IPC.aiAbort, id),
+    onStream: (cb) => subscribe(IPC.aiStream, cb)
+  },
+
   terminal: {
     open: (serial, cols, rows) => ipcRenderer.invoke(IPC.terminalOpen, serial, cols, rows),
     write: (id, data) => ipcRenderer.send(IPC.terminalWrite, id, data),
@@ -88,6 +99,8 @@ const api: ScrctlApi = {
 
   tasks: {
     snapshot: () => ipcRenderer.invoke(IPC.tasksSnapshot),
+    getConfig: () => ipcRenderer.invoke(IPC.tasksConfigGet),
+    setConfig: (config) => ipcRenderer.invoke(IPC.tasksConfigSet, config),
     onChange: (cb) => subscribe(IPC.tasksChanged, cb),
     onLog: (cb) => subscribe(IPC.tasksLog, cb),
     logs: (taskId) => ipcRenderer.invoke(IPC.tasksLogs, taskId),
@@ -108,6 +121,8 @@ const api: ScrctlApi = {
   windows: {
     openPopout: (serial) => ipcRenderer.invoke(IPC.windowPopout, serial),
     openPage: (page) => ipcRenderer.invoke(IPC.windowPage, page),
+    openSettings: (tab) => ipcRenderer.invoke(IPC.windowSettings, tab),
+    onOpenSettings: (cb) => subscribe(IPC.uiOpenSettings, cb),
     setAspectRatio: (ratio, extraHeight) => ipcRenderer.invoke(IPC.windowAspect, ratio, extraHeight)
   },
 

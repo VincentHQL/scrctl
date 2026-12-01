@@ -8,9 +8,14 @@ const props = defineProps<{
   path: string
   initial: string
   jump: { line: number; col: number; token: number } | null
+  /** the id of the tab this editor shows, to recognize edits meant for it */
+  tabId?: string
+  /** a change of the text from outside (the assistant); applied as an undoable edit */
+  external?: { id: string; text: string; token: number } | null
 }>()
 const emit = defineEmits<{
   change: [text: string]
+  selection: [value: { text: string; startLine: number; endLine: number } | null]
   cursor: [pos: { line: number; col: number }]
   diagnostics: [items: ScriptProblem[]]
   save: []
@@ -54,6 +59,12 @@ onMounted(() => {
     active.onDidChangeCursorPosition((event) =>
       emit('cursor', { line: event.position.lineNumber, col: event.position.column })
     ),
+    active.onDidChangeCursorSelection((event) => {
+      const range = event.selection
+      if (range.isEmpty()) return emit('selection', null)
+      const text = current.getValueInRange(range)
+      emit('selection', { text: text.length > 8000 ? text.slice(0, 8000) : text, startLine: range.startLineNumber, endLine: range.endLineNumber })
+    }),
     // diagnostics arrive asynchronously from the language workers, one update per batch of markers
     monaco.editor.onDidChangeMarkers((uris) => {
       if (disposing) return
@@ -65,6 +76,7 @@ onMounted(() => {
 
   const position = active.getPosition() ?? { lineNumber: 1, column: 1 }
   emit('cursor', { line: position.lineNumber, col: position.column })
+  emit('selection', null)
   // clears the problems of the previously open file; the workers report this file's markers later
   emit('diagnostics', readProblems(current))
   active.focus()
@@ -82,6 +94,18 @@ watch(
     editor.setPosition(position)
     editor.revealPositionInCenterIfOutsideViewport(position)
     editor.focus()
+  }
+)
+
+watch(
+  () => props.external?.token,
+  () => {
+    const external = props.external
+    if (!editor || !model || !external || external.id !== props.tabId) return
+    if (editor.getValue() === external.text) return
+    editor.pushUndoStop()
+    editor.executeEdits('assistant', [{ range: model.getFullModelRange(), text: external.text }])
+    editor.pushUndoStop()
   }
 )
 

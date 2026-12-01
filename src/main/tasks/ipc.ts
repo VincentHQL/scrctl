@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises'
 import { tr } from '../../shared/i18n.ts'
 import { IPC } from '../../shared/ipc'
 import type { TaskGroupInfo, TaskInput } from '../../shared/types'
+import { getTaskConfig, setTaskConfig } from './config'
 import type { TaskManager } from './manager'
 
 function serialsOf(value: unknown): string[] | undefined {
@@ -15,6 +16,12 @@ export function registerTaskIpc(manager: TaskManager, broadcast: (channel: strin
   manager.on('log', (event) => broadcast(IPC.tasksLog, event))
 
   ipcMain.handle(IPC.tasksSnapshot, () => manager.snapshot())
+  ipcMain.handle(IPC.tasksConfigGet, () => getTaskConfig())
+  ipcMain.handle(IPC.tasksConfigSet, (_e, raw: unknown) => {
+    const result = setTaskConfig(raw)
+    if (result.ok) manager.setMaxConcurrent(result.config.maxConcurrent)
+    return result
+  })
   ipcMain.handle(IPC.tasksLogs, (_e, taskId: string) => manager.logs(String(taskId)))
   ipcMain.handle(IPC.tasksSave, (_e, input: TaskInput) => manager.save(input))
   ipcMain.handle(IPC.tasksRemove, (_e, id: string) => manager.remove(String(id)))

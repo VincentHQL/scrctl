@@ -192,6 +192,12 @@ export interface AdbResult {
   stderr: string
 }
 
+export interface AdbBufferResult {
+  code: number
+  stdout: Buffer
+  stderr: string
+}
+
 /** Runs `adb <args>` to completion. Never rejects: failures are reported through `code`. */
 export function runAdb(args: string[], timeoutMs = 30_000): Promise<AdbResult> {
   return new Promise((resolve) => {
@@ -209,6 +215,39 @@ export function runAdb(args: string[], timeoutMs = 30_000): Promise<AdbResult> {
       }
     )
   })
+}
+
+/** Like `runAdb`, but keeps stdout as raw bytes (for PNG screenshots and the like). */
+export function runAdbBuffer(args: string[], timeoutMs = 30_000): Promise<AdbBufferResult> {
+  return new Promise((resolve) => {
+    execFile(
+      resolveAdb(),
+      [...adbServerArgs(config), ...args],
+      { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: 'buffer' },
+      (error, stdout, stderr) => {
+        const out = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout ?? '')
+        const errText = Buffer.isBuffer(stderr) ? stderr.toString('utf8') : String(stderr ?? '')
+        if (error) {
+          const code = typeof error.code === 'number' ? error.code : -1
+          resolve({ code, stdout: out, stderr: errText || error.message })
+        } else {
+          resolve({ code: 0, stdout: out, stderr: errText })
+        }
+      }
+    )
+  })
+}
+
+/** PNG bytes from `adb exec-out screencap -p`. Rejects when adb fails or the payload is empty. */
+export async function captureScreenshot(serial: string, timeoutMs = 30_000): Promise<Buffer> {
+  const result = await runAdbBuffer(['-s', serial, 'exec-out', 'screencap', '-p'], timeoutMs)
+  if (result.code !== 0) {
+    throw new Error(result.stderr.trim() || `screencap failed (${result.code})`)
+  }
+  if (result.stdout.length < 8 || result.stdout[0] !== 0x89 || result.stdout[1] !== 0x50) {
+    throw new Error(result.stderr.trim() || 'screencap did not return a PNG')
+  }
+  return result.stdout
 }
 
 export function runAdbShell(serial: string, command: string, timeoutMs = 30_000): Promise<AdbResult> {

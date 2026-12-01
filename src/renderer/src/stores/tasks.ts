@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   isTaskRunActive,
   type TaskDef,
@@ -13,7 +13,28 @@ import { t, tn } from '@/i18n'
 import { isToday } from '@/services/taskFormat'
 import { useDevicesStore } from './devices'
 import { scriptError } from './scripts'
+import { loadJson, saveJson } from './storage'
 import { useUiStore } from './ui'
+
+/** sizes of the resizable areas of the tasks window, in CSS pixels */
+export interface TasksLayout {
+  /** width of the task list */
+  list: number
+  /** height of the log under the run list */
+  log: number
+}
+
+export const TASKS_LAYOUT_DEFAULTS: TasksLayout = { list: 300, log: 280 }
+const LAYOUT_KEY = 'scrctl.tasks.layout'
+
+function savedLayout(): TasksLayout {
+  const saved = loadJson<Partial<Record<keyof TasksLayout, unknown>>>(LAYOUT_KEY, {})
+  const pick = (key: keyof TasksLayout): number => {
+    const value = saved[key]
+    return typeof value === 'number' && Number.isFinite(value) ? value : TASKS_LAYOUT_DEFAULTS[key]
+  }
+  return { list: pick('list'), log: pick('log') }
+}
 
 function emptySnapshot(): TaskSnapshot {
   return {
@@ -33,6 +54,12 @@ function emptySnapshot(): TaskSnapshot {
 export const useTasksStore = defineStore('tasks', () => {
   const snapshot = ref<TaskSnapshot>(emptySnapshot())
   const ready = ref(false)
+  const layout = ref<TasksLayout>(savedLayout())
+  watch(layout, (value) => saveJson(LAYOUT_KEY, value), { deep: true })
+
+  function resetLayout(key: keyof TasksLayout): void {
+    layout.value[key] = TASKS_LAYOUT_DEFAULTS[key]
+  }
   let started = false
 
   async function init(): Promise<void> {
@@ -177,6 +204,8 @@ export const useTasksStore = defineStore('tasks', () => {
   return {
     snapshot,
     ready,
+    layout,
+    resetLayout,
     tasks,
     tasksById,
     history,

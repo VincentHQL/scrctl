@@ -21,6 +21,8 @@ export const useUiStore = defineStore('ui', () => {
   const streamSerial = ref<string | null>(null)
   const addDeviceOpen = ref(false)
   const settingsOpen = ref(false)
+  /** the tab the settings should open on (read once when they open); null for the first one */
+  const settingsTab = ref<string | null>(null)
   let messageTimer: ReturnType<typeof setTimeout> | null = null
 
   function notify(text: string, kind: MessageKind = 'info'): void {
@@ -49,5 +51,5 @@ export const useUiStore = defineStore('ui', () => {
     current?.resolve(value)
   }
 
-  return { message, prompt, infoSerial, streamSerial, addDeviceOpen, settingsOpen, notify, ask, confirm, answer }
+  return { message, prompt, infoSerial, streamSerial, addDeviceOpen, settingsOpen, settingsTab, notify, ask, confirm, answer }
 })

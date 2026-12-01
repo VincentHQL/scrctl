@@ -1,4 +1,6 @@
 import type { AdbConfig, AdbConfigResult, AdbInfo, AdbTestOutcome } from './adb'
+import type { ArgsSpec } from './argsForm'
+import type { AiChatRequest, AiChatResult, AiConfigInput, AiConfigView, AiStreamEvent, AiTestResult } from './ai'
 import type { Locale } from './i18n'
 import type { EncoderReport } from './encoders'
 import type { StreamOptions } from './stream'
@@ -23,6 +25,8 @@ import type {
   ScriptProject,
   StreamProfile,
   SystemStats,
+  TaskConfig,
+  TaskConfigResult,
   TaskDef,
   TaskGroupInfo,
   TaskInput,
@@ -67,6 +71,8 @@ export interface ScrctlApi {
     onAppIcon(cb: (e: AppIconEvent) => void): Unsubscribe
     batch(req: BatchRequest): Promise<BatchResult>
     onBatchProgress(cb: (p: BatchProgress) => void): Unsubscribe
+    /** PNG bytes from `adb exec-out screencap -p` on an online device. */
+    screenshot(serial: string): Promise<ArrayBuffer>
   }
 
   stream: {
@@ -111,6 +117,8 @@ export interface ScrctlApi {
     /** The projects of the workspace: first-level folders with a `project.json`. Rejects while there is no workspace. */
     list(): Promise<ScriptProject[]>
     tree(project: string): Promise<ScriptNode[]>
+    /** The `args` defaults and `argsSchema` of the project's `project.json`; empty when there is none or it is unreadable. */
+    argsSpec(project: string): Promise<ArgsSpec>
     read(project: string, file: string): Promise<string>
     write(project: string, file: string, content: string): Promise<void>
     createFile(project: string, file: string): Promise<void>
@@ -135,6 +143,19 @@ export interface ScrctlApi {
     onTestLog(cb: (event: { level: TaskLogLevel; text: string }) => void): Unsubscribe
   }
 
+  /** The model of the script assistant. The key stays in the main process; requests go out from there. */
+  ai: {
+    getConfig(): Promise<AiConfigView>
+    /** validates and saves; rejects with a readable message */
+    setConfig(config: AiConfigInput): Promise<AiConfigView>
+    /** tries the given settings (the saved key when `apiKey` is undefined) without saving them */
+    test(config: AiConfigInput): Promise<AiTestResult>
+    /** One model call: resolves to the whole answer, `onStream` fires with its text while it is written. Rejects when aborted or failed. */
+    chat(request: AiChatRequest): Promise<AiChatResult>
+    abort(id: string): Promise<void>
+    onStream(cb: (event: AiStreamEvent) => void): Unsubscribe
+  }
+
   /** An interactive `adb shell` on a device; a window has one session, opening another closes the first. */
   terminal: {
     /** Resolves to the session id; rejects with a readable message when the device is missing or not online. */
@@ -150,6 +171,10 @@ export interface ScrctlApi {
   /** The task engine lives in the main process; every window mirrors its snapshot. */
   tasks: {
     snapshot(): Promise<TaskSnapshot>
+    /** the task engine settings, as the main process keeps them */
+    getConfig(): Promise<TaskConfig>
+    /** validates and saves the settings; they apply at once */
+    setConfig(config: TaskConfig): Promise<TaskConfigResult>
     onChange(cb: (snapshot: TaskSnapshot) => void): Unsubscribe
     onLog(cb: (event: TaskLogEvent) => void): Unsubscribe
     /** every log line of the task's latest runs, oldest first */
@@ -176,6 +201,10 @@ export interface ScrctlApi {
   windows: {
     openPopout(serial: string): Promise<void>
     openPage(page: AppPage): Promise<void>
+    /** Brings the main window forward with its settings open, on `tab` when given (e.g. `model`). */
+    openSettings(tab?: string): Promise<void>
+    /** Fires in the window that owns the settings when another window asks for them. */
+    onOpenSettings(cb: (tab: string | null) => void): Unsubscribe
     /** Keeps the calling window at width:(height - extraHeight) = ratio while it is resized by hand */
     setAspectRatio(ratio: number, extraHeight: number): Promise<void>
   }

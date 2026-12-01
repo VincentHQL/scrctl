@@ -100,6 +100,27 @@
   white-space: nowrap;
 }
 
+/*
+ * Monaco find-widget buttons (Close, Next, Find in Selection, …) show a workbench
+ * tooltip that can wrap to two lines and cover the button. That covers the hover
+ * target, so the tooltip hide/show loops and the click never lands.
+ * https://github.com/microsoft/monaco-editor/issues/5208
+ */
+body:has(.monaco-editor .find-widget.visible) .workbench-hover-container {
+  pointer-events: none !important;
+}
+body:has(.monaco-editor .find-widget.visible) .workbench-hover-container,
+body:has(.monaco-editor .find-widget.visible) .workbench-hover-container .hover-row,
+body:has(.monaco-editor .find-widget.visible) .workbench-hover-container .hover-contents,
+body:has(.monaco-editor .find-widget.visible) .workbench-hover-container .action-container,
+body:has(.monaco-editor .find-widget.visible) .workbench-hover-container .actions-container {
+  display: flex !important;
+  flex-flow: row nowrap !important;
+  gap: 6px !important;
+  align-items: center !important;
+  white-space: nowrap !important;
+}
+
 summary {
   list-style: none;
 }

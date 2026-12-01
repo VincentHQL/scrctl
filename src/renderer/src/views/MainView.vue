@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onBeforeUnmount, onMounted } from 'vue'
 import AddDeviceDialog from '@/components/AddDeviceDialog.vue'
 import DeviceGrid from '@/components/DeviceGrid.vue'
 import DeviceInfoDialog from '@/components/DeviceInfoDialog.vue'
@@ -14,6 +14,15 @@ import { useGroupsStore } from '@/stores/groups'
 import { useSystemStore } from '@/stores/system'
 import { startTaskGroupSync } from '@/services/taskGroups'
 import { useTasksStore } from '@/stores/tasks'
+import { useUiStore } from '@/stores/ui'
+
+const ui = useUiStore()
+// other windows (the script studio) send the user here to change the settings
+const stopOpenSettings = window.scrctl.windows.onOpenSettings((tab) => {
+  ui.settingsTab = tab
+  ui.settingsOpen = true
+})
+onBeforeUnmount(stopOpenSettings)
 
 const devices = useDevicesStore()
 const groups = useGroupsStore()

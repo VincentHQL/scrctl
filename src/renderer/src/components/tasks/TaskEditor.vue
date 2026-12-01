@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { buildArgFields, EMPTY_ARGS_SPEC, parseArgsText, undeclaredKeys, type ArgsSpec } from '@shared/argsForm'
 import { formatAt, upcomingRuns } from '@shared/schedule'
 import type { ScriptNode, ScriptProject, TaskDeviceArgs, TaskInput, TaskSchedule, TaskScheduleKind } from '@shared/types'
 import { whenText } from '@/services/taskFormat'
+import ArgsForm from './ArgsForm.vue'
 import { useDevicesStore } from '@/stores/devices'
 import { useTasksStore } from '@/stores/tasks'
 import { useUiStore } from '@/stores/ui'
@@ -130,9 +132,110 @@ const projectOptions = computed(() => {
 })
 const entryOptions = computed(() => (draft.entry && !entries.value.includes(draft.entry) ? [...entries.value, draft.entry] : entries.value))
 
+/* ---- argument form ---- */
+
+const argsSpec = ref<ArgsSpec>(EMPTY_ARGS_SPEC)
+const argsMode = ref<'form' | 'json'>('json')
+const deviceMode = ref<'form' | 'json'>('json')
+/** per form ('args', or 'device:<serial>'): whether it holds text that is no valid value yet */
+const formInvalid = ref<Record<string, boolean>>({})
+const anyFormInvalid = computed(() => Object.values(formInvalid.value).some(Boolean))
+
+function setFormInvalid(key: string, value: boolean): void {
+  formInvalid.value = { ...formInvalid.value, [key]: value }
+}
+const argsFields = computed(() => buildArgFields(argsSpec.value.defaults, argsSpec.value.schema))
+const formActive = computed(() => argsMode.value === 'form' && argsFields.value.length > 0)
+/** the arguments as an object; null while the JSON text is broken */
+const argsObject = computed(() => parseArgsText(draft.args))
+const extraArgKeys = computed(() => (argsObject.value ? undeclaredKeys(argsObject.value, argsFields.value) : []))
+
+const modeClass = (on: boolean): string =>
+  `rounded px-2 py-0.5 transition-colors disabled:opacity-40 ${on ? 'bg-primary text-white' : 'text-slate-400 hover:bg-white/10 hover:text-white'}`
+
+function onArgsForm(value: Record<string, unknown>): void {
+  draft.args = Object.keys(value).length ? JSON.stringify(value, null, 2) : '{}'
+}
+
+/* ---- device overrides as a form ---- */
+
+const deviceFormActive = computed(() => deviceMode.value === 'form' && argsFields.value.length > 0)
+/** the device overrides as an object as written; null while the JSON text is broken */
+const deviceRaw = computed(() => parseArgsText(draft.deviceArgs))
+
+/** the serials that have an override in the text, in the order written; keys that name no device are listed apart */
+const formDevices = computed(() => {
+  const serials: string[] = []
+  for (const key of Object.keys(deviceRaw.value ?? {})) {
+    const serial = serialOfKey(key)
+    if (serial && !serials.includes(serial)) serials.push(serial)
+  }
+  return serials
+})
+const unresolvedDeviceKeys = computed(() =>
+  Object.keys(deviceRaw.value ?? {}).filter((key) => serialOfKey(key) === null)
+)
+/** the serials a device override can be added for: the target devices, or every known device for a group */
+const overrideCandidates = computed(() => {
+  const serials = draft.targetKind === 'devices' ? draft.serials : devices.list.map((d) => d.serial)
+  return serials.filter((serial) => !formDevices.value.includes(serial))
+})
+
+function deviceLabel(serial: string): string {
+  const device = devices.bySerial.get(serial)
+  return device ? `#${device.number} ${device.model || ''} · ${serial}`.trim() : serial
+}
+
+/** the override of the device with this serial, under whichever key names it */
+function deviceEntry(serial: string): Record<string, unknown> {
+  for (const [key, entry] of Object.entries(deviceRaw.value ?? {})) {
+    if (serialOfKey(key) === serial && entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      return entry as Record<string, unknown>
+    }
+  }
+  return {}
+}
+
+/** Writes the override of one device into the text; null removes it, an empty object keeps the device in the list. */
+function writeDevice(serial: string, value: Record<string, unknown> | null): void {
+  const raw = deviceRaw.value
+  if (!raw) return
+  const next: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(raw)) if (serialOfKey(key) !== serial) next[key] = entry
+  if (value) next[serial] = value
+  draft.deviceArgs = Object.keys(next).length ? JSON.stringify(next, null, 2) : '{}'
+}
+
+function addDevice(event: Event): void {
+  const select = event.target as HTMLSelectElement
+  const serial = select.value
+  select.value = ''
+  if (serial) writeDevice(serial, {})
+}
+
+/** Reads the project's defaults and field declarations; `reset` starts a new task's arguments afresh for the project. */
+async function loadArgsSpec(project: string, reset: boolean): Promise<void> {
+  let spec = EMPTY_ARGS_SPEC
+  try {
+    if (project) spec = await window.scrctl.scripts.argsSpec(project)
+  } catch {
+    spec = EMPTY_ARGS_SPEC
+  }
+  if (project !== draft.project) return
+  argsSpec.value = spec
+  formInvalid.value = {}
+  if (reset && !props.taskId) draft.args = '{}'
+  const hasFields = buildArgFields(spec.defaults, spec.schema).length > 0
+  argsMode.value = hasFields ? 'form' : 'json'
+  deviceMode.value = hasFields ? 'form' : 'json'
+}
+
 watch(
   () => draft.project,
-  (project) => void loadEntries(project, false)
+  (project) => {
+    void loadEntries(project, false)
+    void loadArgsSpec(project, true)
+  }
 )
 
 /* ---- targets ---- */
@@ -147,6 +250,17 @@ const deviceChoices = computed(() => {
 
 function toggleDevice(serial: string, on: boolean): void {
   draft.serials = on ? [...new Set([...draft.serials, serial])] : draft.serials.filter((s) => s !== serial)
+}
+
+/** true when every device currently shown (the search narrows the list) is already selected */
+const allVisibleSelected = computed(() => deviceChoices.value.length > 0 && deviceChoices.value.every((d) => draft.serials.includes(d.serial)))
+
+/** Selects every device shown, or clears them when they are all selected already. Devices hidden by the search stay as they are. */
+function toggleAllDevices(): void {
+  const visible = deviceChoices.value.map((d) => d.serial)
+  draft.serials = allVisibleSelected.value
+    ? draft.serials.filter((s) => !visible.includes(s))
+    : [...new Set([...draft.serials, ...visible])]
 }
 
 /* ---- arguments ---- */
@@ -212,33 +326,6 @@ const deviceArgsPlaceholder = computed(() => {
   return `{\n  "${key}": {\n    "resourcePlan": "full"\n  }\n}`
 })
 
-/**
- * Ready-made overrides to start from. The keys are the numbers of the selected devices when there are some,
- * otherwise placeholders. The JSON is built here, not in the messages, because `{}` means something to vue-i18n.
- */
-const deviceArgExamples = computed(() => {
-  const first = numberAt(0, '1001')
-  const second = numberAt(1, '1002')
-  const examples: { key: string; label: string; value: Record<string, Record<string, unknown>> }[] = [
-    {
-      key: 'resource',
-      label: t('tasks.editor.deviceArgsExampleResource'),
-      value: { [first]: { resourcePlan: 'full' }, [second]: { resourcePlan: 'basic' } }
-    },
-    {
-      key: 'name',
-      label: t('tasks.editor.deviceArgsExampleName'),
-      value: { [first]: { deviceName: '1号机' }, [second]: { deviceName: '2号机' } }
-    },
-    {
-      key: 'one',
-      label: t('tasks.editor.deviceArgsExampleOne'),
-      value: { [first]: { count: 10 } }
-    }
-  ]
-  return examples.map((example) => ({ ...example, text: JSON.stringify(example.value, null, 2) }))
-})
-
 /* ---- schedule ---- */
 
 const kinds = computed<{ key: TaskScheduleKind; label: string; icon: string }[]>(() => [
@@ -294,6 +381,10 @@ async function save(run: boolean): Promise<void> {
     error.value = t('tasks.editor.argsError', { error: argsError.value })
     return
   }
+  if (anyFormInvalid.value) {
+    error.value = t('tasks.editor.argsFormPending')
+    return
+  }
   if (deviceArgsError.value) {
     error.value = t('tasks.editor.deviceArgsErrorPrefix', { error: deviceArgsError.value })
     return
@@ -335,7 +426,9 @@ onMounted(async () => {
     projects.value = []
   }
   if (!draft.project) draft.project = projects.value[0]?.name ?? ''
-  else await loadEntries(draft.project, true)
+  else {
+    await Promise.all([loadEntries(draft.project, true), loadArgsSpec(draft.project, false)])
+  }
 })
 onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
@@ -387,16 +480,37 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
           </label>
         </div>
         <div>
-          <div class="mb-1 flex items-center justify-between text-xs text-slate-400">
-            <span>{{ t('tasks.editor.args') }}</span>
-            <span v-if="argsError" class="flex items-center gap-1 font-bold text-red-400">
+          <div class="mb-1 flex items-center justify-between gap-2 text-xs text-slate-400">
+            <span class="min-w-0 truncate">{{ t('tasks.editor.args') }}</span>
+            <div v-if="argsFields.length" class="flex shrink-0 gap-0.5 rounded-md bg-white/5 p-0.5 text-[11px] font-bold">
+              <button type="button" :class="modeClass(formActive)" @click="argsMode = 'form'" :disabled="!!argsError">
+                {{ t('tasks.editor.argsModeForm') }}
+              </button>
+              <button type="button" :class="modeClass(!formActive)" @click="argsMode = 'json'">
+                {{ t('tasks.editor.argsModeJson') }}
+              </button>
+            </div>
+            <span v-if="argsError" class="flex shrink-0 items-center gap-1 font-bold text-red-400">
               <span class="material-symbols-outlined text-sm">error</span>{{ argsError }}
             </span>
-            <span v-else class="flex items-center gap-1 font-bold text-emerald-400">
+            <span v-else class="flex shrink-0 items-center gap-1 font-bold text-emerald-400">
               <span class="material-symbols-outlined text-sm">check_circle</span>{{ t('tasks.editor.argsOk') }}
             </span>
           </div>
+          <template v-if="formActive && argsObject">
+            <div class="rounded-lg border border-white/5 bg-white/[0.03] p-3">
+              <ArgsForm :fields="argsFields" :model-value="argsObject" @update:model-value="onArgsForm" @invalid="setFormInvalid('args', $event)" />
+            </div>
+            <p v-if="extraArgKeys.length" class="mt-1 text-[11px] leading-relaxed text-slate-500">
+              {{ t('tasks.editor.argsFormExtra', { n: extraArgKeys.length }, extraArgKeys.length) }}
+            </p>
+            <p class="mt-1 text-[11px] leading-relaxed text-slate-500">{{ t('tasks.editor.argsFormNote') }}</p>
+          </template>
+          <p v-else-if="formActive" class="rounded-lg border border-white/5 bg-white/[0.03] p-3 text-xs text-slate-500">
+            {{ t('tasks.editor.argsFormBroken') }}
+          </p>
           <textarea
+            v-else
             v-model="draft.args"
             rows="4"
             spellcheck="false"
@@ -405,15 +519,59 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
           ></textarea>
         </div>
         <div>
-          <div class="mb-1 flex items-center justify-between text-xs text-slate-400">
-            <span>{{ t('tasks.editor.deviceArgs') }}</span>
-            <span v-if="deviceArgsError" class="flex items-center gap-1 font-bold text-red-400">
+          <div class="mb-1 flex items-center justify-between gap-2 text-xs text-slate-400">
+            <span class="min-w-0 truncate">{{ t('tasks.editor.deviceArgs') }}</span>
+            <div v-if="argsFields.length" class="flex shrink-0 gap-0.5 rounded-md bg-white/5 p-0.5 text-[11px] font-bold">
+              <button type="button" :class="modeClass(deviceFormActive)" @click="deviceMode = 'form'" :disabled="!deviceRaw">
+                {{ t('tasks.editor.argsModeForm') }}
+              </button>
+              <button type="button" :class="modeClass(!deviceFormActive)" @click="deviceMode = 'json'">
+                {{ t('tasks.editor.argsModeJson') }}
+              </button>
+            </div>
+            <span v-if="deviceArgsError" class="flex shrink-0 items-center gap-1 font-bold text-red-400">
               <span class="material-symbols-outlined text-sm">error</span>{{ deviceArgsError }}
             </span>
-            <span v-else class="flex items-center gap-1 font-bold text-emerald-400">
+            <span v-else class="flex shrink-0 items-center gap-1 font-bold text-emerald-400">
               <span class="material-symbols-outlined text-sm">check_circle</span>{{ t('tasks.editor.argsOk') }}
             </span>
           </div>
+
+          <template v-if="deviceFormActive">
+            <p v-if="!deviceRaw" class="rounded-lg border border-white/5 bg-white/[0.03] p-3 text-xs text-slate-500">
+              {{ t('tasks.editor.deviceFormBroken') }}
+            </p>
+            <template v-else>
+              <select :class="[inputClass, 'mb-3']" :disabled="!overrideCandidates.length" @change="addDevice">
+                <option value="">{{ overrideCandidates.length ? t('tasks.editor.deviceFormAdd') : t('tasks.editor.deviceFormAllAdded') }}</option>
+                <option v-for="serial in overrideCandidates" :key="serial" :value="serial">{{ deviceLabel(serial) }}</option>
+              </select>
+              <p v-if="!formDevices.length" class="rounded-lg border border-dashed border-white/10 px-3 py-3 text-center text-[11px] text-slate-500">
+                {{ t('tasks.editor.deviceFormEmpty') }}
+              </p>
+              <div v-for="serial in formDevices" :key="serial" class="mb-3 space-y-2 rounded-lg border border-white/10 bg-white/[0.02] p-3">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="min-w-0 truncate font-code text-xs font-bold text-slate-300">{{ deviceLabel(serial) }}</span>
+                  <button type="button" class="shrink-0 text-[11px] text-red-400 hover:underline" @click="writeDevice(serial, null)">
+                    {{ t('tasks.editor.deviceFormRemove') }}
+                  </button>
+                </div>
+                <ArgsForm
+                  :fields="argsFields"
+                  :model-value="deviceEntry(serial)"
+                  :fallback="argsObject ?? {}"
+                  @update:model-value="writeDevice(serial, $event)"
+                  @invalid="setFormInvalid(`device:${serial}`, $event)"
+                />
+              </div>
+              <p v-if="unresolvedDeviceKeys.length" class="mb-2 text-[11px] font-bold text-amber-400">
+                {{ t('tasks.editor.deviceFormUnresolved', { key: unresolvedDeviceKeys[0] ?? '' }) }}
+              </p>
+              <p class="text-[11px] leading-relaxed text-slate-500">{{ t('tasks.editor.deviceFormNote') }}</p>
+            </template>
+          </template>
+
+          <template v-else>
           <textarea
             v-model="draft.deviceArgs"
             rows="4"
@@ -423,23 +581,7 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
             :class="deviceArgsError ? 'border-red-500/40' : 'border-white/10'"
           ></textarea>
           <p class="mt-1 text-[11px] leading-relaxed text-slate-500">{{ t('tasks.editor.deviceArgsHint') }}</p>
-          <div class="mt-3 space-y-2">
-            <p class="text-[11px] font-bold text-slate-400">{{ t('tasks.editor.deviceArgsExamples') }}</p>
-            <div v-for="example in deviceArgExamples" :key="example.key" class="rounded-lg border border-white/5 bg-white/[0.03] p-2.5">
-              <div class="mb-1.5 flex items-center justify-between gap-2">
-                <span class="text-[11px] font-bold text-slate-300">{{ example.label }}</span>
-                <button
-                  type="button"
-                  class="shrink-0 rounded-md border border-white/10 px-2 py-0.5 text-[11px] font-bold text-blue-300 transition-colors hover:bg-white/10"
-                  @click="draft.deviceArgs = example.text"
-                >
-                  {{ t('tasks.editor.deviceArgsUse') }}
-                </button>
-              </div>
-              <pre class="overflow-x-auto font-code text-[11px] leading-5 text-slate-400">{{ example.text }}</pre>
-            </div>
-            <p class="text-[11px] leading-relaxed text-slate-500">{{ t('tasks.editor.deviceArgsExampleNote') }}</p>
-          </div>
+          </template>
         </div>
       </section>
 
@@ -471,6 +613,14 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
             <div class="flex items-center gap-2 border-b border-white/5 px-3 py-2">
               <span class="material-symbols-outlined text-base text-slate-500">search</span>
               <input v-model="deviceQuery" class="min-w-0 flex-1 bg-transparent text-xs outline-none" :placeholder="t('tasks.editor.deviceSearch')" />
+              <button
+                type="button"
+                class="shrink-0 text-[11px] font-bold text-blue-400 hover:underline disabled:text-slate-600 disabled:no-underline"
+                :disabled="!deviceChoices.length"
+                @click="toggleAllDevices"
+              >
+                {{ allVisibleSelected ? t('tasks.editor.selectNone') : t('tasks.editor.selectAll') }}
+              </button>
               <span class="shrink-0 font-code text-[11px] text-slate-400">{{ t('tasks.editor.selectedCount', { n: draft.serials.length }) }}</span>
             </div>
             <div class="custom-scrollbar max-h-44 overflow-y-auto">

@@ -15,10 +15,14 @@ import { EDITOR_FONTS, previewTheme, restoreAppearance } from '@/services/appear
 import { LANGUAGE_PREFERENCES, type LanguagePreference } from '@shared/i18n'
 import { pickStreamSettings, type StreamSettings } from '@shared/stream'
 import { DEFAULT_ADB_CONFIG, parseAdbConfig, toAdbForm, type AdbForm } from '@shared/adb'
+import { MAX_CONCURRENT_TASK_RUNS, TASK_CONCURRENCY_RANGE, type TaskConfigResult } from '@shared/types'
+import { toAiForm, toAiInput, type AiConfigView, type AiForm } from '@shared/ai'
 import AdbSettings from '@/components/AdbSettings.vue'
+import ModelSettings from '@/components/ModelSettings.vue'
 import StreamParamsForm from '@/components/StreamParamsForm.vue'
 
-type TabId = 'general' | 'stream' | 'adb' | 'automation' | 'network' | 'storage'
+type TabId = 'general' | 'stream' | 'adb' | 'model' | 'automation' | 'network' | 'storage'
+const TAB_IDS: TabId[] = ['general', 'stream', 'adb', 'model', 'automation', 'network', 'storage']
 
 const { t } = useI18n()
 const ui = useUiStore()
@@ -32,10 +36,54 @@ const draft = ref<AppSettings>({ ...store.settings })
 const adbForm = ref<AdbForm>(toAdbForm(DEFAULT_ADB_CONFIG))
 let adbLoaded = JSON.stringify(adbForm.value)
 
+async function loadAdb(): Promise<void> {
+  try {
+    adbForm.value = toAdbForm((await window.scrctl.adb.get()).config)
+  } catch {
+    adbForm.value = toAdbForm(DEFAULT_ADB_CONFIG)
+  }
+  adbLoaded = JSON.stringify(adbForm.value)
+}
+
+// the model of the script assistant is kept in the main process too (the key never reaches the page)
+const aiView = ref<AiConfigView | null>(null)
+const aiForm = ref<AiForm>(toAiForm())
+let aiLoaded = JSON.stringify(aiForm.value)
+
+// how many devices a task runs on at once; the task engine in the main process keeps it
+const taskRange = TASK_CONCURRENCY_RANGE
+const taskConcurrency = ref<number>(MAX_CONCURRENT_TASK_RUNS)
+let taskConcurrencyLoaded = MAX_CONCURRENT_TASK_RUNS
+
+async function loadTaskConfig(): Promise<void> {
+  try {
+    taskConcurrency.value = (await window.scrctl.tasks.getConfig()).maxConcurrent
+  } catch {
+    // keep the value shown before
+  }
+  taskConcurrencyLoaded = taskConcurrency.value
+}
+
+function taskConcurrencyValid(): boolean {
+  const value = Number(taskConcurrency.value)
+  return Number.isInteger(value) && value >= taskRange.min && value <= taskRange.max
+}
+
+async function loadAi(): Promise<void> {
+  try {
+    aiView.value = await window.scrctl.ai.getConfig()
+  } catch {
+    aiView.value = null
+  }
+  aiForm.value = toAiForm(aiView.value)
+  aiLoaded = JSON.stringify(aiForm.value)
+}
+
 const tabs = computed<{ id: TabId; icon: string; label: string }[]>(() => [
   { id: 'general', icon: 'settings', label: t('settings.tabs.general') },
   { id: 'stream', icon: 'cast', label: t('settings.tabs.stream') },
   { id: 'adb', icon: 'cable', label: t('settings.tabs.adb') },
+  { id: 'model', icon: 'auto_awesome', label: t('settings.tabs.model') },
   { id: 'automation', icon: 'security', label: t('settings.tabs.automation') },
   { id: 'network', icon: 'hub', label: t('settings.tabs.network') },
   { id: 'storage', icon: 'database', label: t('settings.tabs.storage') }
@@ -93,8 +141,13 @@ watch(
   (open) => {
     if (open) {
       draft.value = { ...store.settings }
-      tab.value = 'general'
+      const wanted = ui.settingsTab as TabId | null
+      tab.value = wanted && TAB_IDS.includes(wanted) ? wanted : 'general'
+      ui.settingsTab = null
       void loadWorkspace()
+      void loadAdb()
+      void loadAi()
+      void loadTaskConfig()
     }
   }
 )
@@ -121,6 +174,12 @@ function close(): void {
 }
 
 async function save(): Promise<void> {
+  // checked first, so that nothing is saved when this value is wrong
+  if (!taskConcurrencyValid()) {
+    tab.value = 'automation'
+    ui.notify(t('settings.taskConcurrencyInvalid', { min: taskRange.min, max: taskRange.max }), 'error')
+    return
+  }
   if (workspace.value && workspace.value !== savedWorkspace.value) {
     try {
       await window.scrctl.scripts.setWorkspace(workspace.value)
@@ -128,6 +187,49 @@ async function save(): Promise<void> {
       ui.notify(scriptError(error), 'error')
       return
     }
+  }
+  if (JSON.stringify(adbForm.value) !== adbLoaded) {
+    const parsed = parseAdbConfig(adbForm.value)
+    if ('error' in parsed) {
+      tab.value = 'adb'
+      ui.notify(t(`settings.adb.errors.${parsed.error}`), 'error')
+      return
+    }
+    let result: Awaited<ReturnType<typeof window.scrctl.adb.set>> | null = null
+    try {
+      result = await window.scrctl.adb.set(parsed.config)
+    } catch {
+      result = null
+    }
+    if (!result?.ok) {
+      tab.value = 'adb'
+      ui.notify(result ? t(`settings.adb.errors.${result.error}`) : t('settings.adb.restartFailed'), 'error')
+      return
+    }
+    adbLoaded = JSON.stringify(adbForm.value)
+  }
+  if (JSON.stringify(aiForm.value) !== aiLoaded) {
+    try {
+      await window.scrctl.ai.setConfig(toAiInput(aiForm.value))
+    } catch (error) {
+      tab.value = 'model'
+      ui.notify(scriptError(error), 'error')
+      return
+    }
+  }
+  if (Number(taskConcurrency.value) !== taskConcurrencyLoaded) {
+    let result: TaskConfigResult | null = null
+    try {
+      result = await window.scrctl.tasks.setConfig({ maxConcurrent: Number(taskConcurrency.value) })
+    } catch {
+      result = null
+    }
+    if (!result?.ok) {
+      tab.value = 'automation'
+      ui.notify(t('settings.taskConcurrencyInvalid', { min: taskRange.min, max: taskRange.max }), 'error')
+      return
+    }
+    taskConcurrencyLoaded = result.config.maxConcurrent
   }
   store.save(draft.value)
   ui.settingsOpen = false
@@ -434,6 +536,31 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           </template>
 
           <AdbSettings v-else-if="tab === 'adb'" v-model="adbForm" />
+
+          <ModelSettings v-else-if="tab === 'model'" v-model="aiForm" :view="aiView" />
+
+          <template v-else-if="tab === 'automation'">
+            <div class="space-y-1.5 rounded-lg border border-white/10 bg-white/5 p-3">
+              <label class="flex items-center gap-1.5 text-xs font-bold text-slate-300">
+                <span class="material-symbols-outlined text-sm text-primary">layers</span>{{ t('settings.taskConcurrency') }}
+              </label>
+              <div class="flex items-center gap-3">
+                <input
+                  v-model.number="taskConcurrency"
+                  type="number"
+                  step="1"
+                  :min="taskRange.min"
+                  :max="taskRange.max"
+                  class="w-24 rounded border border-white/10 bg-[#131929] px-2.5 py-1.5 font-mono text-xs text-white outline-none focus:ring-1 focus:ring-primary"
+                />
+                <span class="text-xs text-slate-400">{{ t('settings.taskConcurrencyUnit') }}</span>
+              </div>
+            </div>
+
+            <div class="space-y-1 text-[11px] text-slate-500">
+              <p>{{ t('settings.taskConcurrencyNote', { min: taskRange.min, max: taskRange.max }) }}</p>
+            </div>
+          </template>
 
           <div
             v-else

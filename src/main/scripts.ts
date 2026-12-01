@@ -1,6 +1,7 @@
 import { constants } from 'node:fs'
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
+import type { ArgsSpec } from '../shared/argsForm.ts'
 import { tr } from '../shared/i18n.ts'
 import type { ScriptImportResult, ScriptNode, ScriptProject } from '../shared/types'
 
@@ -51,6 +52,26 @@ export class ScriptLibrary {
       if (meta) projects.push({ name: entry.name, ...meta })
     }
     return projects.sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  /**
+   * The `args` defaults and the `argsSchema` of a project's `project.json`, for the task form.
+   * A missing, oversized or broken file gives an empty spec: the task can still be written as JSON.
+   */
+  async readArgsSpec(project: string): Promise<ArgsSpec> {
+    const dir = this.resolveProject(project)
+    await this.assertContained(dir)
+    const file = join(dir, 'project.json')
+    try {
+      await this.assertContained(file)
+      const info = await stat(file)
+      if (!info.isFile() || info.size > MAX_SCRIPT_BYTES) return { defaults: {}, schema: {} }
+      const data = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>
+      return { defaults: plainObject(data.args), schema: plainObject(data.argsSchema) }
+    } catch {
+      // not found, a symlink, not JSON: no form
+      return { defaults: {}, schema: {} }
+    }
   }
 
   async readTree(project: string): Promise<ScriptNode[]> {
@@ -406,6 +427,10 @@ async function readProjectMeta(dir: string): Promise<{ description?: string; ent
     if (isNotFound(error)) return null
     return {}
   }
+}
+
+function plainObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
 function splitRelative(input: string): string[] {

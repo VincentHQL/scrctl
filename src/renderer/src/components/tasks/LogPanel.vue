@@ -92,7 +92,7 @@ function numberOf(serial: string): string {
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-[10] flex-col bg-[#080B14]">
+  <div class="flex min-h-0 flex-1 flex-col bg-[#080B14]">
     <div class="flex shrink-0 items-center justify-between gap-3 border-b border-white/5 px-5 py-2 whitespace-nowrap">
       <div class="flex min-w-0 items-center gap-3">
         <span class="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-slate-500 uppercase">

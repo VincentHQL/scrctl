@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
+import SplitHandle from '@/components/studio/SplitHandle.vue'
 import PromptDialog from '@/components/PromptDialog.vue'
 import TaskDetail from '@/components/tasks/TaskDetail.vue'
 import TaskEditor from '@/components/tasks/TaskEditor.vue'
@@ -14,6 +15,18 @@ const devices = useDevicesStore()
 const ui = useUiStore()
 
 const selectedId = ref<string | null>(null)
+
+/** the task list stays at least this wide, and the detail keeps at least this much room */
+const LIST_MIN = 220
+const DETAIL_MIN = 420
+
+const body = ref<HTMLElement | null>(null)
+
+function resizeList(delta: number): void {
+  const room = body.value?.clientWidth ?? 0
+  const max = tasks.layout.list + room - DETAIL_MIN
+  tasks.layout.list = Math.max(LIST_MIN, Math.min(tasks.layout.list + delta, Math.max(LIST_MIN, max)))
+}
 /** undefined: editor closed, null: a new task, otherwise the task being edited */
 const editing = ref<string | null | undefined>(undefined)
 
@@ -36,8 +49,11 @@ onMounted(async () => {
 <template>
   <div class="studio flex h-full flex-col bg-background-dark text-slate-200">
     <TasksHeader @new="editing = null" />
-    <div class="flex min-h-0 flex-1">
-      <TaskList v-model:selected-id="selectedId" @edit="editing = $event" />
+    <div ref="body" class="flex min-h-0 flex-1">
+      <div class="flex min-h-0 shrink-0" :style="{ width: tasks.layout.list + 'px' }">
+        <TaskList v-model:selected-id="selectedId" @edit="editing = $event" />
+        <SplitHandle direction="x" @drag="resizeList" @reset="tasks.resetLayout('list')" />
+      </div>
       <TaskDetail
         :task-id="selectedId"
         @edit="editing = $event"

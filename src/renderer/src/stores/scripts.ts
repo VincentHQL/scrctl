@@ -28,7 +28,9 @@ function savedLayout(): StudioLayout {
 }
 
 export type LogLevel = 'INFO' | 'SUCCESS' | 'WARNING'
-export type StudioActivity = 'explorer' | 'search' | 'docs'
+export type StudioActivity = 'explorer' | 'search' | 'docs' | 'graphic'
+/** temporary wider left panel while the graphic helper is open */
+const GRAPHIC_LEFT_MIN = 420
 export type ConsoleTab = 'problems' | 'output' | 'debug' | 'terminal'
 /** What the script library window shows: a prompt to pick the workspace, the project list, or the editor of one project. */
 export type StudioStage = 'loading' | 'noWorkspace' | 'projects' | 'editing'
@@ -54,6 +56,19 @@ export interface ScriptProblem {
   col: number
   severity: 'error' | 'warning' | 'info' | 'hint'
   message: string
+}
+
+export interface ScriptSelection {
+  text: string
+  startLine: number
+  endLine: number
+}
+
+/** What a test run left behind: its result, and every log line the engine sent (prefixed with its level). */
+export interface TestOutcome {
+  ok: boolean
+  result: string
+  lines: string[]
 }
 
 export interface ScriptFileRef {
@@ -104,6 +119,11 @@ export const useScriptsStore = defineStore('scripts', () => {
   const output = ref<LogEntry[]>([])
   const problems = ref<ScriptProblem[]>([])
   const cursor = ref({ line: 1, col: 1 })
+  /** the selected text of the open editor, null when nothing is selected */
+  const selection = ref<ScriptSelection | null>(null)
+  /** a change of the text that did not come from the keyboard (the assistant): the editor of that tab replaces its text */
+  const externalEdit = ref<{ id: string; text: string; token: number } | null>(null)
+  let externalToken = 0
   const jump = ref<{ line: number; col: number; token: number } | null>(null)
   let jumpToken = 0
   const showLeft = ref(true)
@@ -118,12 +138,16 @@ export const useScriptsStore = defineStore('scripts', () => {
   }
   const consoleTab = ref<ConsoleTab>('debug')
   const activity = ref<StudioActivity>('explorer')
+  /** left width remembered when entering the graphic tab, restored when leaving */
+  let leftBeforeGraphic: number | null = null
   const deviceSerial = ref<string | null>(null)
   const searchQuery = ref('')
   /** a test run from the editor is on a device right now */
   const testing = ref(false)
   let logSeq = 0
   let stopTestLog: (() => void) | null = null
+  /** collects the log lines of the test run in progress, for whoever started it */
+  let testCapture: string[] | null = null
 
   const activeTab = computed(() => tabs.value.find((tab) => tab.id === activeId.value) ?? null)
   const errorCount = computed(() => problems.value.filter((item) => item.severity === 'error').length)
@@ -175,6 +199,7 @@ export const useScriptsStore = defineStore('scripts', () => {
     activeProject.value = null
     trees.value = {}
     problems.value = []
+    selection.value = null
     cursor.value = { line: 1, col: 1 }
   }
 
@@ -248,6 +273,7 @@ export const useScriptsStore = defineStore('scripts', () => {
   function watchTestLogs(): void {
     if (stopTestLog) return
     stopTestLog = window.scrctl.scripts.onTestLog((event) => {
+      testCapture?.push(`[${event.level}] ${event.text}`)
       log('debug', event.level === 'e' || event.level === 'w' ? 'WARNING' : 'INFO', event.text)
     })
   }
@@ -312,6 +338,16 @@ export const useScriptsStore = defineStore('scripts', () => {
 
   function setCursor(pos: { line: number; col: number }): void {
     cursor.value = pos
+  }
+
+  function setSelection(value: ScriptSelection | null): void {
+    selection.value = value
+  }
+
+  /** Replaces the text of a tab from outside the editor; the editor of the active tab follows. */
+  function setTabContent(tab: ScriptTab, text: string): void {
+    tab.content = text
+    if (tab.id === activeId.value) externalEdit.value = { id: tab.id, text, token: ++externalToken }
   }
 
   function reveal(pos: { line: number; col: number }): void {
@@ -514,25 +550,30 @@ export const useScriptsStore = defineStore('scripts', () => {
     return path
   }
 
-  /** The script to send: the open .js file, or the project's entry when the open file is not a script. */
+  /**
+   * The script to send. Prefer project.json's entry so opening a CommonJS library file
+   * (src/lib/*.js with exports/module.exports) does not run it as a bare entry.
+   * Fall back to the open .js tab when the project has no entry.
+   */
   function testEntry(): { project: string; entry: string } | null {
     const project = activeProject.value
     if (!project) return null
+    const configured = projects.value.find((item) => item.name === project)?.entry
+    if (configured && configured.endsWith('.js')) return { project, entry: configured }
     const tab = activeTab.value
     if (tab && tab.project === project && tab.path.endsWith('.js')) return { project, entry: tab.path }
-    const entry = projects.value.find((item) => item.name === project)?.entry
-    return entry && entry.endsWith('.js') ? { project, entry } : null
+    return null
   }
 
   /** Saves the project, then runs its script on `serial`. Engine output lands in the debug console. */
-  async function runTest(serial: string, deviceLabel: string): Promise<void> {
+  async function runTest(serial: string, deviceLabel: string, only?: { project: string; entry: string }): Promise<TestOutcome | null> {
     showBottom.value = true
     bottomMaximized.value = false
     consoleTab.value = 'debug'
-    const target = testEntry()
+    const target = only ?? testEntry()
     if (!target) {
       log('debug', 'WARNING', t('studio.log.noEntry'))
-      return
+      return null
     }
     watchTestLogs()
     for (const tab of tabs.value) {
@@ -540,13 +581,19 @@ export const useScriptsStore = defineStore('scripts', () => {
     }
     log('debug', 'INFO', t('studio.log.testDispatch', { device: deviceLabel, file: `${target.project}/${target.entry}` }))
     testing.value = true
+    const lines: string[] = []
+    testCapture = lines
     try {
       const outcome = await window.scrctl.scripts.runTest({ ...target, serial })
       log('debug', outcome.ok ? 'SUCCESS' : 'WARNING', t(outcome.ok ? 'studio.log.testDone' : 'studio.log.testFailed', { result: outcome.result }))
+      return { ...outcome, lines }
     } catch (error) {
-      log('debug', 'WARNING', scriptError(error))
+      const message = scriptError(error)
+      log('debug', 'WARNING', message)
+      return { ok: false, result: message, lines }
     } finally {
       testing.value = false
+      testCapture = null
     }
   }
 
@@ -557,6 +604,28 @@ export const useScriptsStore = defineStore('scripts', () => {
   function showProblems(): void {
     showBottom.value = true
     consoleTab.value = 'problems'
+  }
+
+  function restoreLeftFromGraphic(): void {
+    if (leftBeforeGraphic == null) return
+    layout.value.left = leftBeforeGraphic
+    leftBeforeGraphic = null
+  }
+
+  /** Opens an activity panel; the graphic helper widens the left pane when it is too narrow. */
+  function setActivity(id: StudioActivity): void {
+    if (activity.value === id && showLeft.value) {
+      if (id === 'graphic') restoreLeftFromGraphic()
+      showLeft.value = false
+      return
+    }
+    if (activity.value === 'graphic' && id !== 'graphic') restoreLeftFromGraphic()
+    activity.value = id
+    showLeft.value = true
+    if (id === 'graphic' && layout.value.left < GRAPHIC_LEFT_MIN) {
+      leftBeforeGraphic = layout.value.left
+      layout.value.left = GRAPHIC_LEFT_MIN
+    }
   }
 
   return {
@@ -573,6 +642,8 @@ export const useScriptsStore = defineStore('scripts', () => {
     output,
     problems,
     cursor,
+    selection,
+    externalEdit,
     jump,
     showLeft,
     showBottom,
@@ -582,6 +653,7 @@ export const useScriptsStore = defineStore('scripts', () => {
     resetLayout,
     consoleTab,
     activity,
+    setActivity,
     deviceSerial,
     testing,
     searchQuery,
@@ -603,6 +675,8 @@ export const useScriptsStore = defineStore('scripts', () => {
     activate,
     updateContent,
     setCursor,
+    setSelection,
+    setTabContent,
     reveal,
     setProblems,
     save,

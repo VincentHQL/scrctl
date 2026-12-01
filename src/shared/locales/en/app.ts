@@ -7,10 +7,7 @@ const app: typeof zhCN = {
     save: 'Save',
     close: 'Close',
     delete: 'Delete',
-    create: 'Create',
-    confirm: 'Confirm',
-    back: 'Back',
-    unknown: 'Unknown'
+    create: 'Create'
   },
   toolbar: {
     basic: 'Basic controls',
@@ -19,6 +16,8 @@ const app: typeof zhCN = {
     selectAll: 'Select all',
     deselectAll: 'Deselect all',
     reboot: 'Reboot',
+    reconnect: 'Reconnect',
+    reconnectTitle: 'Reconnect the selected devices that are not online',
     disconnect: 'Disconnect',
     disconnectTitle: 'Disconnect the selected wireless devices from adb',
     delete: 'Remove',
@@ -52,7 +51,7 @@ const app: typeof zhCN = {
     viewList: 'Detailed list view'
   },
   sidebar: {
-    appName: 'Group Control Pro',
+    appName: 'scrctl',
     deviceViews: 'Device views',
     allDevices: 'All devices',
     ungrouped: 'Ungrouped devices',

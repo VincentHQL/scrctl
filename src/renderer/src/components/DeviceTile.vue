@@ -16,7 +16,6 @@ import { useGroupsStore } from '@/stores/groups'
 import { useSelectionStore } from '@/stores/selection'
 import { useTasksStore } from '@/stores/tasks'
 import { useUiStore } from '@/stores/ui'
-import { useDevicesStore } from '@/stores/devices'
 import { useSettingsStore } from '@/stores/settings'
 import type { DeviceView } from '@/types'
 
@@ -27,7 +26,6 @@ const selection = useSelectionStore()
 const tasks = useTasksStore()
 const ui = useUiStore()
 const groups = useGroupsStore()
-const devices = useDevicesStore()
 const settings = useSettingsStore()
 
 const root = ref<HTMLElement | null>(null)

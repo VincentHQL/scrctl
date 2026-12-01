@@ -211,6 +211,17 @@ export interface DiscoveredService {
 
 /** Max number of task runs executing at the same time; the rest wait as "pending". */
 export const MAX_CONCURRENT_TASK_RUNS = 8
+/** The range the setting accepts; the default is MAX_CONCURRENT_TASK_RUNS. */
+export const TASK_CONCURRENCY_RANGE = { min: 1, max: 16 } as const
+
+/** Task engine settings kept by the main process. */
+export interface TaskConfig {
+  /** how many device runs go at the same time, see TASK_CONCURRENCY_RANGE */
+  maxConcurrent: number
+}
+
+export type TaskConfigError = 'invalidConcurrency'
+export type TaskConfigResult = { ok: true; config: TaskConfig } | { ok: false; error: TaskConfigError }
 
 export type TaskScheduleKind = 'manual' | 'once' | 'interval' | 'daily'
 

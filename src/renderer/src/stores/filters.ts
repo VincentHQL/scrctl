@@ -1,6 +1,5 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { t } from '@/i18n'
 import type { DeviceView, GroupSelection, StatusFilter, ViewMode } from '@/types'
 import { useDevicesStore } from './devices'
 import { useGroupsStore } from './groups'
@@ -59,13 +58,6 @@ export const useFiltersStore = defineStore('filters', () => {
     })
   })
 
-  const selectionLabel = computed(() => {
-    const sel = selection.value
-    if (sel.kind === 'all') return t('sidebar.allDevices')
-    if (sel.kind === 'ungrouped') return t('sidebar.ungrouped')
-    return groups.byId.get(sel.id)?.name ?? t('sidebar.allDevices')
-  })
-
   // a deleted group must not stay selected
   watch(
     () => groups.groups.length,
@@ -75,5 +67,5 @@ export const useFiltersStore = defineStore('filters', () => {
     }
   )
 
-  return { search, selection, selectionKey, osVersion, osVersions, status, viewMode, filtered, selectionLabel }
+  return { search, selection, selectionKey, osVersion, osVersions, status, viewMode, filtered }
 })

@@ -1,5 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } from 'electron'
 import { join } from 'node:path'
+import { AiStore } from './ai'
+import { registerAiIpc, systemCrypto } from './aiIpc'
 import { changeMainLocale, initMainLocale, onMainLocaleChange } from './i18n'
 import { createScriptLibrary, ScriptLibrary } from './scripts'
 import { readWorkspace, validateWorkspace, writeWorkspace } from './workspace'
@@ -16,6 +18,7 @@ import type {
 } from '../shared/types'
 import {
   adbInfo,
+  captureScreenshot,
   getAdbConfig,
   initAdbConfig,
   onAdbConfigChange,
@@ -40,6 +43,7 @@ import { DeviceRuns } from './tasks/deviceRuns'
 import { JsRunner } from './tasks/jsRunner'
 import { DeviceNatives } from './tasks/nativeLibs'
 import { TaskManager } from './tasks/manager'
+import { getTaskConfig, initTaskConfig } from './tasks/config'
 import { TerminalManager } from './terminal'
 import { MockRunner, type TaskRunner } from './tasks/runner'
 
@@ -213,6 +217,13 @@ function registerIpc(): void {
       if (!e.sender.isDestroyed()) e.sender.send(IPC.devicesBatchProgress, progress)
     })
   })
+  ipcMain.handle(IPC.devicesScreenshot, async (_e, serial: string) => {
+    const id = String(serial || '')
+    const device = devices.list().find((item) => item.serial === id)
+    if (!device || device.state !== 'online') throw new Error(tr('studio.title.needDevice'))
+    const png = await captureScreenshot(id)
+    return png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength)
+  })
 
   ipcMain.handle(IPC.streamStart, (e, serial: string, profile: StreamProfile, options?: Partial<StreamOptions>) => {
     streams.start(e.sender, String(serial), profile, options)
@@ -256,6 +267,7 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.scriptsList, () => scripts.listProjects())
   ipcMain.handle(IPC.scriptsTree, (_e, project: string) => scripts.readTree(String(project)))
+  ipcMain.handle(IPC.scriptsArgsSpec, (_e, project: string) => scripts.readArgsSpec(String(project)))
   ipcMain.handle(IPC.scriptsRead, (_e, project: string, file: string) =>
     scripts.readFile(String(project), String(file))
   )
@@ -360,6 +372,15 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.windowPopout, (_e, serial: string) => openPopout(String(serial)))
   ipcMain.handle(IPC.windowPage, (_e, page: AppPage) => openPage(page))
+  // another window asks for the settings, which live in the main window
+  ipcMain.handle(IPC.windowSettings, (_e, tab?: unknown) => {
+    const win = mainWindow
+    if (!win || win.isDestroyed()) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    win.webContents.send(IPC.uiOpenSettings, typeof tab === 'string' ? tab : null)
+  })
   ipcMain.handle(IPC.windowAspect, (e, ratio: number, extraHeight: number) => {
     const r = Number(ratio)
     const extra = Math.max(0, Number(extraHeight) || 0)
@@ -406,7 +427,9 @@ app.whenReady().then(() => {
         natives: new DeviceNatives({ adb: { run: runAdb }, root: nativeLibsDir() }),
         scriptsRoot: () => scripts.getRoot()
       })
+  initTaskConfig(join(app.getPath('userData'), 'tasks-config.json'))
   tasks = new TaskManager({
+    maxConcurrent: getTaskConfig().maxConcurrent,
     // the demo never touches the real task file
     file: mock ? null : join(app.getPath('userData'), 'tasks.json'),
     runner,
@@ -421,6 +444,9 @@ app.whenReady().then(() => {
     for (const task of demo.tasks) tasks.save(task)
     tasks.autostartWhenReady(demo.autostart)
   }
+  const ai = new AiStore(join(app.getPath('userData'), 'ai.json'), systemCrypto)
+  ai.load()
+  registerAiIpc(ai)
   registerIpc()
   registerTaskIpc(tasks, broadcast)
   tasks.start()
