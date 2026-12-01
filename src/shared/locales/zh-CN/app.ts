@@ -71,6 +71,7 @@ export default {
     newChildTitle: '在「{name}」下新建子分组',
     addSelected: '把已选设备加入该分组',
     selectAll: '选中全组',
+    deselectAll: '取消选中全组',
     needSelection: '请先在右侧选择要加入该分组的设备',
     added: '已将 {n} 台设备加入「{name}」',
     deleteTitle: '删除分组「{name}」?',

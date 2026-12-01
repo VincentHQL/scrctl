@@ -41,8 +41,16 @@ async function addChild(): Promise<void> {
   }
 }
 
-function selectAll(): void {
-  selection.set(groups.devicesIn(props.node.id).map((d) => d.serial))
+const memberSerials = computed(() => groups.devicesIn(props.node.id).map((d) => d.serial))
+/** true when the group (with its subgroups) has devices and all of them are selected */
+const allSelected = computed(() => memberSerials.value.length > 0 && memberSerials.value.every((s) => selection.has(s)))
+
+/** Selects the whole group, or deselects it when it is selected already. Devices of other groups stay as they are. */
+function toggleSelectAll(): void {
+  const members = memberSerials.value
+  if (!members.length) return
+  if (allSelected.value) selection.set(selection.list.filter((s) => !members.includes(s)))
+  else selection.add(members)
 }
 
 function addSelected(): void {
@@ -115,8 +123,12 @@ async function remove(): Promise<void> {
         <button class="p-1 hover:text-blue-400" :title="t('group.addSelected')" @click.stop="addSelected">
           <span class="material-symbols-outlined text-base">playlist_add</span>
         </button>
-        <button class="p-1 hover:text-blue-400" :title="t('group.selectAll')" @click.stop="selectAll">
-          <span class="material-symbols-outlined text-base">task_alt</span>
+        <button
+          class="p-1 hover:text-blue-400"
+          :title="allSelected ? t('group.deselectAll') : t('group.selectAll')"
+          @click.stop="toggleSelectAll"
+        >
+          <span class="material-symbols-outlined text-base">{{ allSelected ? 'deselect' : 'task_alt' }}</span>
         </button>
         <button class="p-1 hover:text-red-400" :title="t('common.delete')" @click.stop="remove">
           <span class="material-symbols-outlined text-base">delete</span>

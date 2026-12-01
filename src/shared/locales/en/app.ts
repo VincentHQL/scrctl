@@ -72,6 +72,7 @@ const app: typeof zhCN = {
     newChildTitle: 'New subgroup under "{name}"',
     addSelected: 'Add the selected devices to this group',
     selectAll: 'Select the whole group',
+    deselectAll: 'Deselect the whole group',
     needSelection: 'Select the devices to add to this group on the right first',
     added: 'Added {n} device to "{name}" | Added {n} devices to "{name}"',
     deleteTitle: 'Delete group "{name}"?',
