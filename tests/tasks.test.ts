@@ -636,3 +636,32 @@ test('renameDevice leaves group targets alone, the groups follow the device in t
   assert.deepEqual(task.target, { kind: 'group', groupId: 'g1' })
   assert.deepEqual(task.deviceArgs, { x: { count: 1 } })
 })
+
+test('removeDevice strips a serial from device targets and per-device overrides', () => {
+  const { manager } = make()
+  manager.save(input({ target: { kind: 'devices', serials: ['a', 'b'] }, deviceArgs: { a: { count: 1 }, b: { count: 2 } } }))
+
+  manager.removeDevice('a')
+  const [task] = manager.snapshot().tasks
+  assert.deepEqual(task.target, { kind: 'devices', serials: ['b'] })
+  assert.deepEqual(task.deviceArgs, { b: { count: 2 } })
+
+  // a serial that no task uses changes nothing
+  manager.removeDevice('nope')
+  assert.deepEqual(manager.snapshot().tasks[0].deviceArgs, { b: { count: 2 } })
+
+  // the last serial can be stripped, leaving an empty target
+  manager.removeDevice('b')
+  const [empty] = manager.snapshot().tasks
+  assert.deepEqual(empty.target, { kind: 'devices', serials: [] })
+  assert.deepEqual(empty.deviceArgs, {})
+})
+
+test('removeDevice leaves group targets alone but still drops that serial\'s overrides', () => {
+  const { manager } = make()
+  manager.save(input({ target: { kind: 'group', groupId: 'g1' }, deviceArgs: { a: { count: 1 }, b: { count: 2 } } }))
+  manager.removeDevice('a')
+  const [task] = manager.snapshot().tasks
+  assert.deepEqual(task.target, { kind: 'group', groupId: 'g1' })
+  assert.deepEqual(task.deviceArgs, { b: { count: 2 } })
+})

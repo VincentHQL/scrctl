@@ -43,7 +43,7 @@ function submit(): void {
         ref="input"
         v-model="value"
         :placeholder="ui.prompt.placeholder"
-        class="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary"
+        class="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:ring-1 focus:ring-primary"
         type="text"
       />
       <div class="flex justify-end gap-2">

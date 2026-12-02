@@ -250,6 +250,10 @@ html.theme-light
 html.theme-light [class*='bg-black/'] {
   color: #ffffff;
 }
+/* modal scrims use bg-black/; reset their panel children so forms follow the light palette */
+html.theme-light .fixed[class*='bg-black/'] > * {
+  color: var(--color-slate-100);
+}
 
 /* media surfaces (device tiles, stream overlays) stay dark: they sit on photos and video */
 html.theme-light .surface-dark {

@@ -18,6 +18,18 @@ const api: ScrctlApi = {
   },
   mock: process.env.SCRCTL_MOCK === '1',
 
+  app: {
+    getVersion: () => ipcRenderer.invoke(IPC.appGetVersion)
+  },
+
+  update: {
+    getStatus: () => ipcRenderer.invoke(IPC.updateStatus),
+    check: (silent) => ipcRenderer.invoke(IPC.updateCheck, Boolean(silent)),
+    download: () => ipcRenderer.invoke(IPC.updateDownload),
+    openDownload: () => ipcRenderer.invoke(IPC.updateOpenDownload),
+    onChange: (cb) => subscribe(IPC.updateChanged, cb)
+  },
+
   devices: {
     list: () => ipcRenderer.invoke(IPC.devicesList),
     onChange: (cb) => subscribe(IPC.devicesChanged, cb),
@@ -115,6 +127,7 @@ const api: ScrctlApi = {
     clearFinished: (id) => ipcRenderer.invoke(IPC.tasksClearFinished, id),
     syncGroups: (groups) => ipcRenderer.invoke(IPC.tasksSyncGroups, groups),
     renameDevice: (from, to) => ipcRenderer.invoke(IPC.tasksRenameDevice, from, to),
+    removeDevice: (serial) => ipcRenderer.invoke(IPC.tasksRemoveDevice, serial),
     exportLog: (id, serial) => ipcRenderer.invoke(IPC.tasksExportLog, id, serial)
   },
 
@@ -135,6 +148,11 @@ const api: ScrctlApi = {
     set: (config) => ipcRenderer.invoke(IPC.adbSet, config),
     test: (config) => ipcRenderer.invoke(IPC.adbTest, config),
     restartServer: () => ipcRenderer.invoke(IPC.adbRestart)
+  },
+
+  tray: {
+    get: () => ipcRenderer.invoke(IPC.trayGet),
+    set: (prefs) => ipcRenderer.invoke(IPC.traySet, prefs)
   },
 
   i18n: {

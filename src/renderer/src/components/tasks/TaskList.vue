@@ -69,7 +69,7 @@ function toggle(task: TaskView): void {
         <span class="material-symbols-outlined absolute top-1/2 left-2.5 -translate-y-1/2 text-base text-slate-500">search</span>
         <input
           v-model="query"
-          class="w-full rounded-lg border border-white/10 bg-white/5 py-1.5 pr-3 pl-8 text-xs outline-none transition-all focus:bg-white/10 focus:ring-1 focus:ring-primary"
+          class="w-full rounded-lg border border-white/10 bg-white/5 py-1.5 pr-3 pl-8 text-xs text-white placeholder-slate-500 outline-none transition-all focus:bg-white/10 focus:ring-1 focus:ring-primary"
           :placeholder="t('tasks.list.search')"
           type="text"
         />

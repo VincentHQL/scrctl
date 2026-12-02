@@ -30,6 +30,15 @@ const main: typeof zhCN = {
     exportLog: 'Export log',
     textFiles: 'Text'
   },
+  tray: {
+    show: 'Show main window',
+    settings: 'Open settings',
+    quit: 'Quit',
+    minimize: 'Minimize to tray',
+    closeTitle: 'Close window',
+    closeMessage: 'Minimize the main window to the system tray and keep running, or quit the app?',
+    remember: 'Remember my choice'
+  },
   encoder: {
     pushFailed: 'Could not push scrcpy-server',
     noList: 'The device returned no encoder list'

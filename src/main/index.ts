@@ -4,6 +4,16 @@ import { AiStore } from './ai'
 import { registerAiIpc, systemCrypto } from './aiIpc'
 import { changeMainLocale, initMainLocale, onMainLocaleChange } from './i18n'
 import { createScriptLibrary, ScriptLibrary } from './scripts'
+import {
+  destroyTray,
+  getCloseAction,
+  getTrayPrefs,
+  hasTray,
+  initTray,
+  initTrayPrefs,
+  setCloseAction,
+  setTrayPrefs
+} from './tray'
 import { readWorkspace, validateWorkspace, writeWorkspace } from './workspace'
 import { tr } from '../shared/i18n.ts'
 import { IPC } from '../shared/ipc'
@@ -46,6 +56,13 @@ import { TaskManager } from './tasks/manager'
 import { getTaskConfig, initTaskConfig } from './tasks/config'
 import { TerminalManager } from './terminal'
 import { MockRunner, type TaskRunner } from './tasks/runner'
+import {
+  checkForAppUpdates,
+  downloadAndInstall,
+  getUpdateStatus,
+  initUpdater,
+  openDownloadPage
+} from './updater'
 
 const devices = new DeviceManager()
 /** how long quitting waits for stopped runs to clean up on their devices */
@@ -71,6 +88,10 @@ const engineRuns = new DeviceRuns()
 let mainWindow: BrowserWindow | null = null
 const popouts = new Map<string, BrowserWindow>()
 const pages = new Map<AppPage, BrowserWindow>()
+/** true once before-quit has started cleaning up; close handlers must not hide to tray then */
+let quitting = false
+/** avoids stacking close-to-tray message boxes if the user clicks the close button again */
+let closePromptOpen = false
 
 /**
  * `npm run dev` runs inside the stock Electron app, so the Dock and window icon would be Electron's.
@@ -124,6 +145,59 @@ function runBenchmark(counts: string): void {
   })
 }
 
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createMainWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+function openMainSettings(tab?: unknown): void {
+  showMainWindow()
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  mainWindow.webContents.send(IPC.uiOpenSettings, typeof tab === 'string' ? tab : null)
+}
+
+async function handleMainWindowClose(win: BrowserWindow): Promise<void> {
+  if (quitting) return
+  const action = getCloseAction()
+  if (action === 'tray') {
+    win.hide()
+    return
+  }
+  if (action === 'quit') {
+    app.quit()
+    return
+  }
+  if (closePromptOpen) return
+  closePromptOpen = true
+  try {
+    const { response, checkboxChecked } = await dialog.showMessageBox(win, {
+      type: 'question',
+      buttons: [tr('tray.minimize'), tr('tray.quit'), tr('common.cancel')],
+      defaultId: 0,
+      cancelId: 2,
+      title: tr('tray.closeTitle'),
+      message: tr('tray.closeMessage'),
+      checkboxLabel: tr('tray.remember'),
+      checkboxChecked: false
+    })
+    if (quitting || win.isDestroyed()) return
+    if (response === 0) {
+      if (checkboxChecked) setCloseAction('tray')
+      win.hide()
+    } else if (response === 1) {
+      if (checkboxChecked) setCloseAction('quit')
+      app.quit()
+    }
+  } finally {
+    closePromptOpen = false
+  }
+}
+
 function createMainWindow(): void {
   const bench = process.env.SCRCTL_BENCH
   if (bench) {
@@ -136,6 +210,12 @@ function createMainWindow(): void {
     { width: 1440, height: 900, minWidth: 1400, minHeight: 640, useContentSize: true, title: 'scrctl' },
     '/'
   )
+  mainWindow.on('close', (event) => {
+    if (quitting) return
+    event.preventDefault()
+    const win = mainWindow
+    if (win && !win.isDestroyed()) void handleMainWindowClose(win)
+  })
   mainWindow.on('closed', () => {
     mainWindow = null
   })
@@ -373,14 +453,16 @@ function registerIpc(): void {
   ipcMain.handle(IPC.windowPopout, (_e, serial: string) => openPopout(String(serial)))
   ipcMain.handle(IPC.windowPage, (_e, page: AppPage) => openPage(page))
   // another window asks for the settings, which live in the main window
-  ipcMain.handle(IPC.windowSettings, (_e, tab?: unknown) => {
-    const win = mainWindow
-    if (!win || win.isDestroyed()) return
-    if (win.isMinimized()) win.restore()
-    win.show()
-    win.focus()
-    win.webContents.send(IPC.uiOpenSettings, typeof tab === 'string' ? tab : null)
-  })
+  ipcMain.handle(IPC.windowSettings, (_e, tab?: unknown) => openMainSettings(tab))
+  ipcMain.handle(IPC.trayGet, () => getTrayPrefs())
+  ipcMain.handle(IPC.traySet, (_e, prefs: unknown) => setTrayPrefs(prefs))
+  ipcMain.handle(IPC.appGetVersion, () => app.getVersion())
+  ipcMain.handle(IPC.updateStatus, () => getUpdateStatus())
+  ipcMain.handle(IPC.updateCheck, (_e, silent?: unknown) =>
+    checkForAppUpdates({ silent: Boolean(silent) })
+  )
+  ipcMain.handle(IPC.updateDownload, () => downloadAndInstall())
+  ipcMain.handle(IPC.updateOpenDownload, () => openDownloadPage())
   ipcMain.handle(IPC.windowAspect, (e, ratio: number, extraHeight: number) => {
     const r = Number(ratio)
     const extra = Math.max(0, Number(extraHeight) || 0)
@@ -449,6 +531,7 @@ app.whenReady().then(() => {
   registerAiIpc(ai)
   registerIpc()
   registerTaskIpc(tasks, broadcast)
+  initUpdater(broadcast)
   tasks.start()
   devices.on('changed', (list) => broadcast(IPC.devicesChanged, list))
   // scheduled tasks wait for the first device list; if adb never answers, go on without it after a while
@@ -464,11 +547,11 @@ app.whenReady().then(() => {
   const stopSampler = startStatsSampler(2000, () => streams.takeTraffic(), (stats) =>
     broadcast(IPC.systemStats, stats)
   )
-  let quitting = false
   app.on('before-quit', (event) => {
     if (quitting) return
     quitting = true
     event.preventDefault()
+    destroyTray()
     stopSampler()
     devices.stop()
     streams.stopAll()
@@ -482,12 +565,25 @@ app.whenReady().then(() => {
     void Promise.race([runner.settle?.() ?? Promise.resolve(), grace]).finally(() => app.quit())
   })
 
+  initTrayPrefs(join(app.getPath('userData'), 'tray.json'))
+  // SCRCTL_BENCH exits on its own; a tray icon would only get in the way
+  if (!process.env.SCRCTL_BENCH) {
+    initTray({
+      showMain: () => showMainWindow(),
+      openSettings: () => openMainSettings(),
+      quit: () => app.quit()
+    })
+  }
+
   createMainWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
+    else showMainWindow()
   })
 })
 
 app.on('window-all-closed', () => {
+  // with a tray the process stays until the user quits from the menu or the close dialog
+  if (hasTray()) return
   if (process.platform !== 'darwin') app.quit()
 })

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { apiSections, readApiDoc } from '../src/renderer/src/components/studio/ai/apiDoc.ts'
+import { apiSections, docsMarkdownSource, readApiDoc } from '../src/renderer/src/components/studio/ai/apiDoc.ts'
+import { renderDocsMarkdown, sectionId } from '../src/renderer/src/components/studio/ai/docsMarkdown.ts'
 import {
   applyEdit,
   checkPath,
@@ -19,6 +20,8 @@ import { inlineParts, isApplicable, splitBlocks } from '../src/renderer/src/comp
 import { AI_TOOLS, READ_ONLY_TOOLS } from '../src/renderer/src/components/studio/ai/toolSpecs.ts'
 
 const api = readFileSync('src/renderer/src/components/studio/ai/jsrunner-api.md', 'utf8')
+const docsEn = readFileSync('src/renderer/src/components/studio/docs/jsrunner-api-en.md', 'utf8')
+const docsZh = readFileSync('src/renderer/src/components/studio/docs/jsrunner-api-zh-CN.md', 'utf8')
 
 test('paths are normalized and checked against the rules of the script library', () => {
   assert.equal(normalizePath('.\\src//main.js/'), 'src/main.js')
@@ -107,7 +110,28 @@ test('tool arguments are parsed defensively', () => {
 
 test('the API reference is split in sections the assistant can read', () => {
   const names = apiSections(api).map((section) => section.name)
-  for (const name of ['overview', 'project', 'device', 'images and screen capture', 'writing guidelines']) {
+  // DocsPanel and read_api_doc share this file; keep the studio Engine API surface complete.
+  for (const name of [
+    'overview',
+    'project',
+    'globals',
+    'console',
+    'timers',
+    'promise and flow',
+    'device',
+    'app',
+    'shell',
+    'automator and selector',
+    'images and screen capture',
+    'ocr',
+    'files',
+    'storages, sysprops, memory',
+    'http',
+    'engines and threads',
+    'util, base64, crypto, nanoid, fmt, mime, cvt, s13n, text helpers',
+    'events and keys',
+    'writing guidelines'
+  ]) {
     assert.ok(names.includes(name), `missing section ${name}`)
   }
   assert.match(readApiDoc(api).content, /^Sections: overview \|/)
@@ -119,6 +143,39 @@ test('the API reference is split in sections the assistant can read', () => {
   assert.match(unknown.content, /Sections:/)
   // the engine has no UI: the reference must say so, and must not advertise what does not exist
   assert.match(apiSections(api)[0].body, /dialogs/)
+  // DocsPanel used to invent device.tap / findText; the real surface uses shell / automator / ocr instead
+  assert.match(readApiDoc(api, 'shell').content, /Tap\(/)
+  assert.match(readApiDoc(api, 'automator').content, /click\(x, y\)/)
+  assert.doesNotMatch(api, /device\.tap|device\.findText/)
+})
+
+test('DocsPanel renders the API Markdown with section anchors and filters', () => {
+  assert.equal(sectionId('images and screen capture'), 'api-images-and-screen-capture')
+  const html = renderDocsMarkdown(api)
+  assert.match(html, /<h1>jsrunner API reference/)
+  assert.match(html, /<h2 id="api-overview">overview<\/h2>/)
+  assert.match(html, /<ul>/)
+  assert.match(html, /<code>Tap\(x, y\)<\/code>/)
+  assert.match(html, /<pre><code class="language-json">/)
+  assert.match(renderDocsMarkdown('**bold** and *em*'), /<strong>bold<\/strong> and <em>em<\/em>/)
+  const filtered = docsMarkdownSource(api, 'RapidOCR')
+  assert.match(filtered, /^## ocr\n/)
+  assert.doesNotMatch(filtered, /^## device\n/m)
+  assert.doesNotMatch(filtered, /^## automator/m)
+  assert.equal(docsMarkdownSource(api, 'nope-no-match'), '')
+  // Panel shows one section body at a time (no leading ##), still markdown-renderable
+  const body = apiSections(api).find((section) => section.name === 'shell')?.body ?? ''
+  assert.match(renderDocsMarkdown(body), /<code>Tap\(x, y\)<\/code>/)
+})
+
+test('Docs panel en/zh Markdown share the same ## section names', () => {
+  const enNames = apiSections(docsEn).map((section) => section.name)
+  const zhNames = apiSections(docsZh).map((section) => section.name)
+  assert.deepEqual(zhNames, enNames)
+  assert.ok(enNames.includes('overview'))
+  assert.ok(enNames.includes('writing guidelines'))
+  assert.match(docsZh, /脚本在 Android/)
+  assert.match(renderDocsMarkdown(apiSections(docsZh).find((s) => s.name === 'shell')?.body ?? ''), /<code>Tap\(x, y\)<\/code>/)
 })
 
 test('Markdown blocks: text, closed and unclosed code', () => {

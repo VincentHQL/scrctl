@@ -44,6 +44,7 @@ scrctl 是一个基于 [scrcpy](https://github.com/Genymobile/scrcpy) 协议的 
 
 - 安装包默认未签名。macOS 和 Windows 首次打开时可能被系统拦截,需要手动放行。
 - 安装包内置 adb(platform-tools r37.0.3,固定版本并校验 SHA-256,由 `scripts/fetch-platform-tools.mjs` 在打包时下载),系统里找不到 adb 时才会使用。
+- **在线升级**:打包后的应用启动时会静默检查 GitHub Releases,也可在「设置 → 关于与更新」里手动检查。Windows / Linux 可在应用内下载并安装;macOS 因未签名只会打开下载页,需手动安装。Release 需附带 electron-updater 的 `latest*.yml`(以及可选的 `.blockmap`),由 CI 与安装包一并上传。
 
 ## 从源码运行
 
@@ -159,7 +160,7 @@ tests/                  单元测试;tests/e2e 中是无需真机的 fake adb
 - 脚本运行和 AI 助手尚未接入。脚本可以编辑并保存到本地,任务调度中心已经能创建、保存和定时触发任务,但真机模式下还不能真正执行脚本。
 - 分组和设备编号只保存在渲染进程的 `localStorage` 中。
 - 屏幕同步只转发到已经有视频流的设备。
-- 安装包未做代码签名和 macOS 公证。
+- 安装包未做代码签名和 macOS 公证;因此 macOS 上的在线升级只打开下载页,不会应用内替换安装。
 
 ## 维护者:发布新版本
 
@@ -172,7 +173,9 @@ git tag v1.0.1
 git push origin master v1.0.1
 ```
 
-带 `-` 的 tag(如 `v1.1.0-beta.1`)会被标记为预发布。手动触发 workflow_dispatch 只会构建并上传 artifact,不会创建 Release。
+带 `-` 的 tag(如 `v1.1.0-beta.1`)会被标记为预发布。手动触发 workflow_dispatch 只会构建并上传 artifact,不会创建 Release。应用内更新只跟随正式版(忽略预发布)。
+
+打包时 `electron-builder` 会生成 `latest.yml` / `latest-mac.yml` / `latest-linux.yml`(脚本仍使用 `--publish never`,不会由 builder 上传);CI 在创建 Release 时把这些元数据文件和安装包一起上传,供应用内更新使用。
 
 ## 反馈
 

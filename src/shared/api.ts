@@ -1,7 +1,9 @@
 import type { AdbConfig, AdbConfigResult, AdbInfo, AdbTestOutcome } from './adb'
+import type { TrayPrefs } from './tray'
 import type { ArgsSpec } from './argsForm'
 import type { AiChatRequest, AiChatResult, AiConfigInput, AiConfigView, AiStreamEvent, AiTestResult } from './ai'
 import type { Locale } from './i18n'
+import type { UpdateStatus } from './update'
 import type { EncoderReport } from './encoders'
 import type { StreamOptions } from './stream'
 import type {
@@ -45,6 +47,20 @@ export interface ScrctlApi {
   versions: { electron: string; chrome: string; node: string }
   /** true when started with SCRCTL_MOCK=1 */
   mock: boolean
+
+  app: {
+    getVersion(): Promise<string>
+  }
+
+  update: {
+    getStatus(): Promise<UpdateStatus>
+    /** When `silent` is true, only prompts if an update exists (startup path). */
+    check(silent?: boolean): Promise<UpdateStatus>
+    /** Win/Linux: download and install. macOS: opens the release page. */
+    download(): Promise<UpdateStatus>
+    openDownload(): Promise<boolean>
+    onChange(cb: (status: UpdateStatus) => void): Unsubscribe
+  }
 
   devices: {
     list(): Promise<DeviceInfo[]>
@@ -194,6 +210,8 @@ export interface ScrctlApi {
     syncGroups(groups: Record<string, TaskGroupInfo>): Promise<void>
     /** a device came back under another serial: its targets and overrides follow it */
     renameDevice(from: string, to: string): Promise<void>
+    /** a remembered device was deleted: strip it from targets and per-device overrides */
+    removeDevice(serial: string): Promise<void>
     /** asks where to save, resolves to the path or null when cancelled */
     exportLog(id: string, serial?: string): Promise<string | null>
   }
@@ -222,6 +240,12 @@ export interface ScrctlApi {
     test(config: AdbConfig): Promise<AdbTestOutcome>
     /** `adb kill-server` + `start-server`; false for a server on another machine */
     restartServer(): Promise<boolean>
+  }
+
+  /** Close-to-tray preference lives in the main process so the window close handler can read it. */
+  tray: {
+    get(): Promise<TrayPrefs>
+    set(prefs: TrayPrefs): Promise<TrayPrefs>
   }
 
   i18n: {

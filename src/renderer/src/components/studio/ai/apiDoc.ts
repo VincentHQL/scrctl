@@ -37,3 +37,14 @@ export function readApiDoc(markdown: string, section?: string): { ok: boolean; c
   if (!hit) return { ok: false, content: `Unknown section "${section}". Sections: ${names.join(' | ')}` }
   return { ok: true, content: `## ${hit.name}\n${hit.body}` }
 }
+
+/** Full document, or only the sections whose name/body match `query` (for the Docs panel filter). */
+export function docsMarkdownSource(markdown: string, query = ''): string {
+  const q = query.trim().toLowerCase()
+  if (!q) return markdown
+  const matched = apiSections(markdown).filter(
+    (section) => section.name.toLowerCase().includes(q) || section.body.toLowerCase().includes(q)
+  )
+  if (!matched.length) return ''
+  return matched.map((section) => `## ${section.name}\n\n${section.body}`).join('\n\n')
+}

@@ -15,14 +15,16 @@ import { EDITOR_FONTS, previewTheme, restoreAppearance } from '@/services/appear
 import { LANGUAGE_PREFERENCES, type LanguagePreference } from '@shared/i18n'
 import { pickStreamSettings, type StreamSettings } from '@shared/stream'
 import { DEFAULT_ADB_CONFIG, parseAdbConfig, toAdbForm, type AdbForm } from '@shared/adb'
+import { CLOSE_ACTIONS, DEFAULT_TRAY_PREFS, type CloseAction } from '@shared/tray'
 import { MAX_CONCURRENT_TASK_RUNS, TASK_CONCURRENCY_RANGE, type TaskConfigResult } from '@shared/types'
 import { toAiForm, toAiInput, type AiConfigView, type AiForm } from '@shared/ai'
+import { emptyUpdateStatus, type UpdateStatus } from '@shared/update'
 import AdbSettings from '@/components/AdbSettings.vue'
 import ModelSettings from '@/components/ModelSettings.vue'
 import StreamParamsForm from '@/components/StreamParamsForm.vue'
 
-type TabId = 'general' | 'stream' | 'adb' | 'model' | 'automation' | 'network' | 'storage'
-const TAB_IDS: TabId[] = ['general', 'stream', 'adb', 'model', 'automation', 'network', 'storage']
+type TabId = 'general' | 'stream' | 'adb' | 'model' | 'automation' | 'network' | 'storage' | 'about'
+const TAB_IDS: TabId[] = ['general', 'stream', 'adb', 'model', 'automation', 'network', 'storage', 'about']
 
 const { t } = useI18n()
 const ui = useUiStore()
@@ -64,6 +66,97 @@ async function loadTaskConfig(): Promise<void> {
   taskConcurrencyLoaded = taskConcurrency.value
 }
 
+// close-to-tray preference lives in the main process (the window close handler reads it there)
+const closeAction = ref<CloseAction>(DEFAULT_TRAY_PREFS.closeAction)
+let closeActionLoaded: CloseAction = DEFAULT_TRAY_PREFS.closeAction
+
+async function loadTray(): Promise<void> {
+  try {
+    closeAction.value = (await window.scrctl.tray.get()).closeAction
+  } catch {
+    closeAction.value = DEFAULT_TRAY_PREFS.closeAction
+  }
+  closeActionLoaded = closeAction.value
+}
+
+const isMac = window.scrctl.platform === 'darwin'
+const updateStatus = ref<UpdateStatus>(emptyUpdateStatus('…', false))
+const updateBusy = computed(
+  () => updateStatus.value.state === 'checking' || updateStatus.value.state === 'downloading'
+)
+
+async function loadUpdateStatus(): Promise<void> {
+  try {
+    updateStatus.value = await window.scrctl.update.getStatus()
+  } catch {
+    // keep the last value
+  }
+}
+
+const updateStatusText = computed(() => {
+  const s = updateStatus.value
+  switch (s.state) {
+    case 'checking':
+      return t('settings.updateChecking')
+    case 'available':
+      return t('settings.updateAvailable', { version: s.version ?? '' })
+    case 'downloading':
+      return t('settings.updateDownloading', { percent: s.percent ?? 0 })
+    case 'downloaded':
+      return t('settings.updateDownloaded')
+    case 'upToDate':
+      return t('settings.updateUpToDate')
+    case 'error':
+      return t('settings.updateError', { message: s.message ?? '' })
+    case 'unsupported':
+      return s.message || t('settings.updateDevOnly')
+    default:
+      return ''
+  }
+})
+
+async function checkUpdate(): Promise<void> {
+  if (updateBusy.value) return
+  try {
+    updateStatus.value = await window.scrctl.update.check(false)
+  } catch (error) {
+    updateStatus.value = {
+      ...updateStatus.value,
+      state: 'error',
+      message: error instanceof Error ? error.message : String(error)
+    }
+  }
+}
+
+async function installOrOpenUpdate(): Promise<void> {
+  if (updateBusy.value) return
+  try {
+    if (updateStatus.value.canInstall) {
+      updateStatus.value = await window.scrctl.update.download()
+    } else {
+      await window.scrctl.update.openDownload()
+    }
+  } catch (error) {
+    updateStatus.value = {
+      ...updateStatus.value,
+      state: 'error',
+      message: error instanceof Error ? error.message : String(error)
+    }
+  }
+}
+
+const closeActionOptions = computed<{ id: CloseAction; label: string }[]>(() =>
+  CLOSE_ACTIONS.map((id) => ({
+    id,
+    label:
+      id === 'ask'
+        ? t('settings.closeActionAsk')
+        : id === 'tray'
+          ? t('settings.closeActionTray')
+          : t('settings.closeActionQuit')
+  }))
+)
+
 function taskConcurrencyValid(): boolean {
   const value = Number(taskConcurrency.value)
   return Number.isInteger(value) && value >= taskRange.min && value <= taskRange.max
@@ -86,7 +179,8 @@ const tabs = computed<{ id: TabId; icon: string; label: string }[]>(() => [
   { id: 'model', icon: 'auto_awesome', label: t('settings.tabs.model') },
   { id: 'automation', icon: 'security', label: t('settings.tabs.automation') },
   { id: 'network', icon: 'hub', label: t('settings.tabs.network') },
-  { id: 'storage', icon: 'database', label: t('settings.tabs.storage') }
+  { id: 'storage', icon: 'database', label: t('settings.tabs.storage') },
+  { id: 'about', icon: 'info', label: t('settings.tabs.about') }
 ])
 
 // the language names are shown in their own language, so that they can be found when the UI is in a language you cannot read
@@ -148,6 +242,8 @@ watch(
       void loadAdb()
       void loadAi()
       void loadTaskConfig()
+      void loadTray()
+      void loadUpdateStatus()
     }
   }
 )
@@ -231,6 +327,17 @@ async function save(): Promise<void> {
     }
     taskConcurrencyLoaded = result.config.maxConcurrent
   }
+  if (closeAction.value !== closeActionLoaded) {
+    try {
+      const saved = await window.scrctl.tray.set({ closeAction: closeAction.value })
+      closeActionLoaded = saved.closeAction
+      closeAction.value = saved.closeAction
+    } catch (error) {
+      tab.value = 'general'
+      ui.notify(scriptError(error), 'error')
+      return
+    }
+  }
   store.save(draft.value)
   ui.settingsOpen = false
   ui.notify(t('settings.saved'), 'success')
@@ -238,6 +345,7 @@ async function save(): Promise<void> {
 
 function reset(): void {
   draft.value = { ...DEFAULT_SETTINGS }
+  closeAction.value = DEFAULT_TRAY_PREFS.closeAction
 }
 
 function exportJson(): void {
@@ -256,8 +364,19 @@ function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape' && ui.settingsOpen && !ui.prompt) close()
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+let stopUpdateWatch: (() => void) | undefined
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  stopUpdateWatch = window.scrctl.update.onChange((next) => {
+    updateStatus.value = next
+  })
+  void loadUpdateStatus()
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  stopUpdateWatch?.()
+})
 </script>
 
 <template>
@@ -443,6 +562,71 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
             <div class="space-y-1 text-[11px] text-slate-500">
               <p>{{ t('settings.appearanceNote') }}</p>
+            </div>
+
+            <div class="flex items-center justify-between border-b border-white/5 pb-3">
+              <div class="space-y-0.5">
+                <h4 class="text-xs font-bold tracking-wider text-white uppercase">{{ t('settings.traySection') }}</h4>
+                <p class="text-xs text-slate-400">{{ t('settings.traySectionDesc') }}</p>
+              </div>
+            </div>
+
+            <div class="space-y-1.5 rounded-lg border border-white/10 bg-white/5 p-3">
+              <label class="flex items-center gap-1.5 text-xs font-bold text-slate-300">
+                <span class="material-symbols-outlined text-sm text-primary">picture_in_picture_alt</span>
+                {{ t('settings.closeAction') }}
+              </label>
+              <select
+                v-model="closeAction"
+                class="w-full rounded border border-white/10 bg-[#131929] px-2.5 py-1.5 text-xs text-white outline-none focus:border-primary"
+              >
+                <option v-for="opt in closeActionOptions" :key="opt.id" :value="opt.id">{{ opt.label }}</option>
+              </select>
+            </div>
+          </template>
+
+          <template v-else-if="tab === 'about'">
+            <div class="flex items-center justify-between border-b border-white/5 pb-3">
+              <div class="space-y-0.5">
+                <h4 class="text-xs font-bold tracking-wider text-white uppercase">{{ t('settings.aboutSection') }}</h4>
+                <p class="text-xs text-slate-400">{{ t('settings.aboutSectionDesc') }}</p>
+              </div>
+            </div>
+
+            <div class="space-y-3 rounded-lg border border-white/10 bg-white/5 p-3">
+              <div class="flex items-center justify-between gap-3">
+                <div class="space-y-0.5">
+                  <p class="text-xs font-bold text-slate-300">{{ t('settings.aboutVersion') }}</p>
+                  <p class="font-mono text-sm text-white">{{ updateStatus.currentVersion }}</p>
+                </div>
+                <div class="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    class="rounded border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 disabled:opacity-50"
+                    :disabled="updateBusy"
+                    @click="checkUpdate"
+                  >
+                    {{ updateBusy && updateStatus.state === 'checking' ? t('settings.updateChecking') : t('settings.updateCheck') }}
+                  </button>
+                  <button
+                    v-if="updateStatus.state === 'available' || updateStatus.state === 'downloaded'"
+                    type="button"
+                    class="rounded border border-primary/40 bg-primary/20 px-3 py-1.5 text-xs font-medium text-blue-200 hover:bg-primary/30 disabled:opacity-50"
+                    :disabled="updateBusy"
+                    @click="installOrOpenUpdate"
+                  >
+                    {{
+                      updateStatus.canInstall
+                        ? t('settings.updateDownloadInstall')
+                        : t('settings.updateOpenDownload')
+                    }}
+                  </button>
+                </div>
+              </div>
+              <p v-if="updateStatusText" class="text-[11px] text-slate-400">{{ updateStatusText }}</p>
+              <p v-if="isMac && updateStatus.state === 'available'" class="text-[11px] text-slate-500">
+                {{ t('settings.updateMacHint') }}
+              </p>
             </div>
           </template>
 

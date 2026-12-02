@@ -147,13 +147,11 @@ export default {
     },
     docs: {
       title: '引擎 API',
-      notice: '脚本引擎尚未接入。下面是计划中的接口,现在还不能调用。',
-      tap: '点击屏幕上的坐标',
-      swipe: '从一点滑到另一点',
-      key: '发送按键,例如 home、back',
-      text: '输入一段文本',
-      findText: '在画面文字里查找关键词',
-      sleep: '等待若干毫秒'
+      notice: '来自 studio/docs/jsrunner-api-*.md。各语言请保持相同的 ## 章节名。',
+      search: '搜索章节…',
+      noMatch: '没有匹配的章节',
+      langZh: '中文',
+      langEn: 'English'
     },
     tabs: {
       unsaved: '未保存',

@@ -54,7 +54,7 @@ const views = computed<{ mode: ViewMode; icon: string; title: string }[]>(() => 
 const groupButton =
   'flex shrink-0 items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded-md hover:bg-white/10 text-xs font-bold transition-colors text-slate-300'
 const selectClass =
-  'shrink-0 bg-white/5 border border-white/10 rounded-lg text-xs font-bold py-2 pl-3 pr-8 focus:ring-1 focus:ring-primary outline-none'
+  'shrink-0 bg-white/5 border border-white/10 rounded-lg text-xs font-bold py-2 pl-3 pr-8 text-white focus:ring-1 focus:ring-primary outline-none'
 // the select's width follows its longest option, so cap it and clip long version labels
 const osSelectClass = `${selectClass} min-w-0 max-w-36 truncate`
 // group names are user defined, keep the width of the select (and so the toolbar) bounded
@@ -151,7 +151,7 @@ const groupSelectClass = `${selectClass} min-w-0 max-w-48 truncate`
         >
         <input
           v-model="filters.search"
-          class="w-full rounded-lg border border-white/10 bg-white/5 py-2 pr-4 pl-10 text-sm transition-all outline-none focus:bg-white/10 focus:ring-1 focus:ring-primary"
+          class="w-full rounded-lg border border-white/10 bg-white/5 py-2 pr-4 pl-10 text-sm text-white placeholder-slate-500 transition-all outline-none focus:bg-white/10 focus:ring-1 focus:ring-primary"
           :placeholder="t('toolbar.searchPlaceholder')"
           type="text"
         />

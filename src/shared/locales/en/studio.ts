@@ -149,13 +149,11 @@ const studio: typeof zhCN = {
     },
     docs: {
       title: 'Engine API',
-      notice: 'The script engine is not connected yet. These are the planned interfaces and cannot be called for now.',
-      tap: 'Tap a coordinate on the screen',
-      swipe: 'Swipe from one point to another',
-      key: 'Send a key, such as home or back',
-      text: 'Type some text',
-      findText: 'Look for keywords in the text on screen',
-      sleep: 'Wait for some milliseconds'
+      notice: 'From studio/docs/jsrunner-api-*.md. Keep ## section names in sync across languages.',
+      search: 'Search sections…',
+      noMatch: 'No matching section',
+      langZh: 'Chinese',
+      langEn: 'English'
     },
     tabs: {
       unsaved: 'Unsaved',

@@ -73,6 +73,7 @@ export const IPC = {
   tasksClearFinished: 'tasks:clearFinished',
   tasksSyncGroups: 'tasks:syncGroups',
   tasksRenameDevice: 'tasks:renameDevice',
+  tasksRemoveDevice: 'tasks:removeDevice',
   tasksExportLog: 'tasks:exportLog',
   windowPopout: 'window:popout',
   windowPage: 'window:page',
@@ -84,5 +85,13 @@ export const IPC = {
   adbGet: 'adb:get',
   adbSet: 'adb:set',
   adbTest: 'adb:test',
-  adbRestart: 'adb:restart'
+  adbRestart: 'adb:restart',
+  trayGet: 'tray:get',
+  traySet: 'tray:set',
+  appGetVersion: 'app:getVersion',
+  updateStatus: 'update:status',
+  updateCheck: 'update:check',
+  updateDownload: 'update:download',
+  updateOpenDownload: 'update:openDownload',
+  updateChanged: 'update:changed'
 } as const

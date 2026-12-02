@@ -354,6 +354,29 @@ export class TaskManager extends EventEmitter {
     this.emitChanged()
   }
 
+  /**
+   * A remembered device was deleted from the list. Strip it from every task's device target and
+   * per-device overrides; group targets follow via syncGroups.
+   */
+  removeDevice(serial: string): void {
+    if (!serial) return
+    let changed = false
+    for (const task of this.tasks) {
+      if (task.target.kind === 'devices' && task.target.serials.includes(serial)) {
+        task.target = { kind: 'devices', serials: task.target.serials.filter((s) => s !== serial) }
+        changed = true
+      }
+      if (Object.prototype.hasOwnProperty.call(task.deviceArgs, serial)) {
+        const { [serial]: _removed, ...rest } = task.deviceArgs
+        task.deviceArgs = rest
+        changed = true
+      }
+    }
+    if (!changed) return
+    this.persist()
+    this.emitChanged()
+  }
+
   /** A window reports the device groups; scheduled runs resolve group targets with them. */
   syncGroups(groups: Record<string, TaskGroupInfo>): void {
     const clean: Record<string, TaskGroupInfo> = {}

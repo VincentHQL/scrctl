@@ -33,7 +33,7 @@ async function open(project: string, path: string): Promise<void> {
     <div class="px-3 pb-2">
       <input
         v-model="scripts.searchQuery"
-        class="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs outline-none focus:ring-1 focus:ring-primary"
+        class="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:ring-1 focus:ring-primary"
         :placeholder="t('studio.search.placeholder')"
         type="text"
       />

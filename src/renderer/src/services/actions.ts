@@ -85,12 +85,13 @@ export async function runBatchAction(
   }
 }
 
-/** Forgets a device and clears its group and selection; false when it is connected again. */
+/** Forgets a device and clears its group, selection, and task targets; false when it is connected again. */
 function dropDevice(serial: string): boolean {
   if (!useDevicesStore().forget(serial)) return false
   useGroupsStore().assign([serial], null)
   const selection = useSelectionStore()
   if (selection.has(serial)) selection.toggle(serial)
+  void window.scrctl.tasks.removeDevice(serial).catch(() => undefined)
   return true
 }
 

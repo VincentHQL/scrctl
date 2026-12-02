@@ -549,7 +549,7 @@ watch(tool, () => {
         </button>
       </div>
       <pre
-        class="custom-scrollbar max-h-24 overflow-auto rounded border border-white/5 bg-black/30 p-2 font-code text-[10px] leading-relaxed whitespace-pre-wrap text-slate-400"
+        class="surface-dark custom-scrollbar max-h-24 overflow-auto rounded border border-white/15 bg-[#0b0f1a] p-2 font-code text-[10px] leading-relaxed whitespace-pre-wrap text-slate-400"
         >{{ code || t('studio.graphic.codeHint') }}</pre
       >
     </div>

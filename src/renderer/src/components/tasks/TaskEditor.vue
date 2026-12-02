@@ -19,7 +19,7 @@ const devices = useDevicesStore()
 const ui = useUiStore()
 
 const inputClass =
-  'w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary'
+  'w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:ring-1 focus:ring-primary'
 const segClass = (on: boolean): string =>
   `flex items-center justify-center gap-1 rounded-md px-2 py-1.5 transition-colors ${on ? 'bg-primary text-white shadow' : 'text-slate-400 hover:bg-white/10 hover:text-white'}`
 
@@ -612,7 +612,7 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
           <div class="overflow-hidden rounded-lg border border-white/10 bg-white/5">
             <div class="flex items-center gap-2 border-b border-white/5 px-3 py-2">
               <span class="material-symbols-outlined text-base text-slate-500">search</span>
-              <input v-model="deviceQuery" class="min-w-0 flex-1 bg-transparent text-xs outline-none" :placeholder="t('tasks.editor.deviceSearch')" />
+              <input v-model="deviceQuery" class="min-w-0 flex-1 bg-transparent text-xs text-white placeholder-slate-500 outline-none" :placeholder="t('tasks.editor.deviceSearch')" />
               <button
                 type="button"
                 class="shrink-0 text-[11px] font-bold text-blue-400 hover:underline disabled:text-slate-600 disabled:no-underline"

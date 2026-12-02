@@ -149,12 +149,12 @@ const badge = computed(() => (assistant.needsSetup ? t('studio.assistant.setup')
           <template v-for="(block, index) in splitBlocks(item.text)" :key="index">
             <p v-if="block.type === 'text'" class="break-words whitespace-pre-wrap">
               <template v-for="(part, partIndex) in inlineParts(block.text)" :key="partIndex">
-                <code v-if="part.code" class="rounded bg-white/10 px-1 py-px font-code text-[11px] text-blue-200">{{ part.text }}</code>
+                <code v-if="part.code" class="rounded bg-primary/15 px-1 py-px font-code text-[11px] text-blue-300">{{ part.text }}</code>
                 <template v-else>{{ part.text }}</template>
               </template>
             </p>
-            <div v-else class="overflow-hidden rounded-lg border border-white/10 bg-black/30">
-              <div class="flex items-center justify-between border-b border-white/5 px-2 py-1">
+            <div v-else class="surface-dark overflow-hidden rounded-lg border border-white/15 bg-[#0b0f1a] shadow-sm">
+              <div class="flex items-center justify-between border-b border-white/10 bg-white/5 px-2 py-1">
                 <span class="font-code text-[10px] text-slate-500">{{ block.lang || 'text' }}</span>
                 <div class="flex items-center gap-1">
                   <button class="rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:bg-white/10 hover:text-white" @click="copy(block.code, `${item.id}-${index}`)">
@@ -171,7 +171,7 @@ const badge = computed(() => (assistant.needsSetup ? t('studio.assistant.setup')
                   </button>
                 </div>
               </div>
-              <pre class="custom-scrollbar overflow-x-auto p-2 font-code text-[11px] leading-relaxed text-slate-200">{{ block.code }}</pre>
+              <pre class="custom-scrollbar overflow-x-auto p-2.5 font-code text-[11px] leading-relaxed text-slate-200">{{ block.code }}</pre>
             </div>
           </template>
           <span v-if="item.streaming && !item.text" class="inline-flex items-center gap-1 text-slate-500">

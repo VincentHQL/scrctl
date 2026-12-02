@@ -6,6 +6,7 @@ import type { BatchRequest, BatchResult, DeviceInfo } from '../src/shared/types.
 // The renderer reads `window` and `localStorage`; give it a minimal in-memory version of both.
 const storage = new Map<string, string>()
 const batchCalls: BatchRequest[] = []
+const removedDevices: string[] = []
 let batchImpl: (req: BatchRequest) => Promise<BatchResult> = async () => {
   throw new Error('batch not stubbed')
 }
@@ -25,6 +26,11 @@ Object.assign(globalThis, {
         batch: async (req: BatchRequest) => {
           batchCalls.push(req)
           return batchImpl(req)
+        }
+      },
+      tasks: {
+        removeDevice: async (serial: string) => {
+          removedDevices.push(serial)
         }
       }
     }
@@ -80,6 +86,7 @@ async function remove(serials: string[], answer: string | null = '') {
 beforeEach(() => {
   storage.clear()
   batchCalls.length = 0
+  removedDevices.length = 0
   batchImpl = async (req) => ok(req)
 })
 
@@ -143,6 +150,7 @@ test('a mixed selection deletes only the offline devices and cleans up after the
   assert.equal(groups.groupOf(WIFI), null)
   assert.equal(groups.groupOf(ONLINE), group, 'a device that was not deleted keeps its group')
   assert.deepEqual([...selection.list].sort(), [ONLINE, UNAUTH].sort())
+  assert.deepEqual([...removedDevices].sort(), [USB, WIFI, WIFI2].sort(), 'tasks drop the deleted devices')
   assert.equal(ui.message?.kind, 'success')
   assert.match(ui.message?.text ?? '', /已删除 3 台离线设备,跳过 2 台/)
 })
@@ -177,6 +185,7 @@ test('a device whose disconnect failed stays in the list, the others are removed
   assert.equal(devices.bySerial.has(USB), false)
   assert.equal(devices.bySerial.has(WIFI), true)
   assert.ok(selection.has(WIFI), 'the failed device stays selected')
+  assert.deepEqual(removedDevices, [USB], 'only successfully dropped devices leave their tasks')
   assert.equal(ui.message?.kind, 'error')
   assert.match(ui.message?.text ?? '', /已删除 1 台,未删除 1 台 \(error: boom\)/)
 })

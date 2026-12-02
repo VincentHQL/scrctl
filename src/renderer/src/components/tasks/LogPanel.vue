@@ -122,7 +122,7 @@ function numberOf(serial: string): string {
           <input
             v-model="query"
             :placeholder="t('tasks.log.filter')"
-            class="w-32 rounded-md border border-white/10 bg-white/5 py-1 pr-2 pl-6 text-[11px] outline-none focus:ring-1 focus:ring-primary"
+            class="w-32 rounded-md border border-white/10 bg-white/5 py-1 pr-2 pl-6 text-[11px] text-white placeholder-slate-500 outline-none focus:ring-1 focus:ring-primary"
           />
         </div>
         <button

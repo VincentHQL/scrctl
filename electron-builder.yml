@@ -10,6 +10,8 @@ directories:
 files:
   - out/**
   - package.json
+  # tray (and any runtime) icon; buildResources alone only feeds the OS app icon at pack time
+  - build/icon.png
   - '!node_modules/**'
 
 # scrcpy-server 通过 process.resourcesPath 读取(见 src/main/scrcpy/session.ts)
@@ -25,9 +27,12 @@ extraResources:
 
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 
-# 显式关闭发布:不上传到 GitHub Releases,避免 CI 环境下 electron-builder 隐式发布而要求 GH_TOKEN
-# 产物由 CI 的 upload-artifact 收集;要发布到 Releases 时再改为 github 配置并提供 GH_TOKEN
-publish: null
+# GitHub provider 只用来生成 latest*.yml 等更新元数据;脚本仍带 --publish never,不由 electron-builder 上传
+# 实际 Release 由 CI 的 gh release upload 完成(含 yml / blockmap)
+publish:
+  provider: github
+  owner: VincentHQL
+  repo: scrctl
 
 # 内置 adb:由 scripts/fetch-platform-tools.mjs 下载到 resources/platform-tools/<platform>/。
 # 运行时只有在系统里找不到 adb 时才会用到(见 src/main/adb.ts)

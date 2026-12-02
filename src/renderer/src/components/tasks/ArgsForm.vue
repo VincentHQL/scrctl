@@ -22,7 +22,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const inputClass =
-  'w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-primary'
+  'w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:ring-1 focus:ring-primary'
 
 /** what was typed into number and JSON boxes while it is not a valid value yet */
 const drafts = ref<Record<string, string>>({})

@@ -29,6 +29,15 @@ export default {
     exportLog: '导出日志',
     textFiles: '文本'
   },
+  tray: {
+    show: '显示主窗口',
+    settings: '打开设置',
+    quit: '退出',
+    minimize: '最小化到托盘',
+    closeTitle: '关闭窗口',
+    closeMessage: '要将主窗口最小化到系统托盘继续运行，还是退出应用？',
+    remember: '记住我的选择'
+  },
   encoder: {
     pushFailed: '无法推送 scrcpy-server',
     noList: '设备没有返回编码器列表'
