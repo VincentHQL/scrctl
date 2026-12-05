@@ -6,12 +6,14 @@ import { H264Decoder } from '@/services/h264'
 import { runBatchAction } from '@/services/actions'
 import { openStream, streamOptionsFor, type StreamHandle } from '@/services/streams'
 import {
+  COMPANION_WAIT_MS,
   MAX_STREAM_RETRIES,
   STREAM_RETRY_DELAY_MS,
   THUMBNAIL_FPS,
   THUMBNAIL_MAX_HEIGHT,
   VIEWPORT_MARGIN
 } from '@/services/wall'
+import { useCompanionStore } from '@/stores/companion'
 import { useGroupsStore } from '@/stores/groups'
 import { useSelectionStore } from '@/stores/selection'
 import { useTasksStore } from '@/stores/tasks'
@@ -27,6 +29,7 @@ const tasks = useTasksStore()
 const ui = useUiStore()
 const groups = useGroupsStore()
 const settings = useSettingsStore()
+const companion = useCompanionStore()
 
 const root = ref<HTMLElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
@@ -36,7 +39,8 @@ const failure = ref('')
 const selected = computed(() => selection.has(props.device.serial))
 const online = computed(() => props.device.state === 'online')
 const task = computed(() => tasks.taskOf(props.device.serial))
-const wantsStream = computed(() => online.value && !props.device.mock)
+const phoneControlled = computed(() => companion.isControlled(props.device.serial))
+const wantsStream = computed(() => online.value && !props.device.mock && !phoneControlled.value)
 
 const wifi = computed(() => props.device.connection === 'wifi')
 const connectionLabel = computed(() => (wifi.value ? 'Wi-Fi' : 'USB'))
@@ -52,7 +56,10 @@ let sentVisible = true
 let lastDraw = 0
 let retries = 0
 let retryTimer: ReturnType<typeof setTimeout> | null = null
+let companionWaitTimer: ReturnType<typeof setTimeout> | null = null
 let observer: IntersectionObserver | null = null
+/** Phone companion owns this device; wall must wait instead of reclaiming. */
+let companionHeld = false
 
 function draw(frame: VideoFrame): void {
   const now = performance.now()
@@ -74,6 +81,7 @@ function draw(frame: VideoFrame): void {
   frame.close()
   if (!hasFrame.value) hasFrame.value = true
   retries = 0
+  companionHeld = false
 }
 
 function handlePacket(packet: StreamPacket): void {
@@ -87,17 +95,35 @@ function handleEvent(event: StreamEvent): void {
     handle = null
     sentVisible = true
     closeDecoder()
+    if (event.reason === 'companion relay') {
+      companionHeld = true
+      hasFrame.value = false
+      // Prefer companion store events; soft poll is a fallback if the hang-up notice is missed.
+      scheduleCompanionWait()
+      return
+    }
+    companionHeld = false
     scheduleRetry()
   }
 }
 
 function scheduleRetry(): void {
-  if (!wantsStream.value || retries >= MAX_STREAM_RETRIES || retryTimer) return
+  if (!wantsStream.value || companionHeld || retries >= MAX_STREAM_RETRIES || retryTimer) return
   retries++
   retryTimer = setTimeout(() => {
     retryTimer = null
-    if (wantsStream.value) startStream()
+    if (wantsStream.value && !companionHeld) startStream()
   }, STREAM_RETRY_DELAY_MS)
+}
+
+/** Soft poll: resume the wall thumbnail after the phone hangs up, without killing the relay. */
+function scheduleCompanionWait(): void {
+  if (!wantsStream.value || companionWaitTimer) return
+  companionWaitTimer = setTimeout(() => {
+    companionWaitTimer = null
+    if (!wantsStream.value || handle) return
+    startStream()
+  }, COMPANION_WAIT_MS)
 }
 
 function startStream(): void {
@@ -111,6 +137,9 @@ function startStream(): void {
 function stopStream(): void {
   if (retryTimer) clearTimeout(retryTimer)
   retryTimer = null
+  if (companionWaitTimer) clearTimeout(companionWaitTimer)
+  companionWaitTimer = null
+  companionHeld = false
   handle?.close()
   handle = null
   closeDecoder()
@@ -157,10 +186,28 @@ watch(() => settings.settings.autoThrottle, syncDecode)
 watch(wantsStream, (wanted) => {
   if (wanted) {
     retries = 0
+    companionHeld = false
     startStream()
   } else {
     stopStream()
     hasFrame.value = false
+  }
+})
+
+watch(phoneControlled, (held) => {
+  if (held) {
+    companionHeld = true
+    hasFrame.value = false
+    failure.value = ''
+    if (handle) {
+      handle.close()
+      handle = null
+      closeDecoder()
+    }
+  } else if (online.value && !props.device.mock) {
+    companionHeld = false
+    retries = 0
+    startStream()
   }
 })
 
@@ -185,7 +232,18 @@ onBeforeUnmount(() => {
 
 // --- actions -------------------------------------------------------------------------------
 function open(): void {
+  if (phoneControlled.value) return
   void window.scrctl.windows.openPopout(props.device.serial)
+}
+
+async function reclaim(): Promise<void> {
+  if (!phoneControlled.value || companion.isReclaiming(props.device.serial)) return
+  try {
+    await companion.reclaim(props.device.serial)
+    void window.scrctl.windows.openPopout(props.device.serial)
+  } catch (error) {
+    ui.notify(error instanceof Error ? error.message : String(error), 'error')
+  }
 }
 
 function reboot(): void {
@@ -209,6 +267,10 @@ function showInfo(): void {
   ui.infoSerial = props.device.serial
 }
 
+function showCompanionQr(): void {
+  ui.companionSerial = props.device.serial
+}
+
 function editEncoding(): void {
   ui.streamSerial = props.device.serial
 }
@@ -219,20 +281,46 @@ function editEncoding(): void {
     ref="root"
     class="surface-dark group relative flex aspect-[9/16] cursor-pointer flex-col overflow-hidden rounded-xl border transition-all duration-300"
     :class="[
-      selected ? 'border-primary ring-2 ring-primary/70' : online ? 'border-white/10 hover:border-primary' : device.state === 'abnormal' ? 'border-red-500/30' : 'border-white/5',
+      selected
+        ? 'border-primary ring-2 ring-primary/70'
+        : phoneControlled
+          ? 'border-amber-500/40'
+          : online
+            ? 'border-white/10 hover:border-primary'
+            : device.state === 'abnormal'
+              ? 'border-red-500/30'
+              : 'border-white/5',
       online ? 'bg-slate-900' : 'bg-slate-950'
     ]"
     @click="selection.toggle(device.serial)"
     @dblclick.prevent="open"
   >
-    <!-- live thumbnail -->
+    <!-- live thumbnail (hidden while phone companion owns the device) -->
     <canvas
-      v-show="hasFrame && online"
+      v-show="hasFrame && online && !phoneControlled"
       ref="canvas"
       class="absolute inset-0 h-full w-full bg-black object-contain"
     ></canvas>
     <div
-      v-if="online && !hasFrame"
+      v-if="online && phoneControlled"
+      class="absolute inset-0 z-[5] flex flex-col items-center justify-center gap-3 bg-linear-to-b from-slate-800 to-slate-900 text-amber-500/80"
+    >
+      <span class="material-symbols-outlined text-5xl">phonelink_lock</span>
+      <span class="px-3 text-center text-[10px] font-medium text-amber-400/90">{{
+        t('device.companionControlled')
+      }}</span>
+      <button
+        class="rounded-full bg-amber-400 px-4 py-1.5 text-[10px] font-bold text-slate-900 shadow-lg shadow-amber-500/20 transition-colors hover:bg-amber-300 disabled:opacity-60"
+        :disabled="companion.isReclaiming(device.serial)"
+        @click.stop="reclaim"
+      >
+        {{
+          companion.isReclaiming(device.serial) ? t('device.companionReclaiming') : t('device.companionReclaim')
+        }}
+      </button>
+    </div>
+    <div
+      v-else-if="online && !hasFrame"
       class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-linear-to-b from-slate-800 to-slate-900 text-slate-600"
     >
       <span class="material-symbols-outlined text-5xl">{{ failure ? 'cloud_off' : 'smartphone' }}</span>
@@ -316,10 +404,22 @@ function editEncoding(): void {
       class="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-primary/60 opacity-0 transition-opacity group-hover:opacity-100"
     >
       <button
+        v-if="!phoneControlled"
         class="pointer-events-auto flex w-3/4 items-center justify-center gap-1 rounded-lg bg-white py-2 text-[11px] font-bold text-primary shadow-xl transition-transform active:scale-95"
         @click.stop="open"
       >
         <span class="material-symbols-outlined text-sm">open_in_new</span> {{ t('device.quickOpen') }}
+      </button>
+      <button
+        v-else
+        class="pointer-events-auto flex w-3/4 items-center justify-center gap-1 rounded-lg bg-amber-400 py-2 text-[11px] font-bold text-slate-900 shadow-xl transition-transform active:scale-95 disabled:opacity-60"
+        :disabled="companion.isReclaiming(device.serial)"
+        @click.stop="reclaim"
+      >
+        <span class="material-symbols-outlined text-sm">phonelink_erase</span>
+        {{
+          companion.isReclaiming(device.serial) ? t('device.companionReclaiming') : t('device.companionReclaim')
+        }}
       </button>
       <div v-if="!compact" class="pointer-events-auto flex gap-1.5">
         <button
@@ -337,11 +437,19 @@ function editEncoding(): void {
           <span class="material-symbols-outlined text-lg leading-none">delete</span>
         </button>
         <button
+          v-if="!phoneControlled"
           class="rounded-lg border border-white/10 bg-black/40 p-2 text-white transition-colors hover:bg-white/20"
           :title="t('streamDialog.openTitle')"
           @click.stop="editEncoding"
         >
           <span class="material-symbols-outlined text-lg leading-none">tune</span>
+        </button>
+        <button
+          class="rounded-lg border border-white/10 bg-black/40 p-2 text-white transition-colors hover:bg-white/20"
+          :title="t('companion.title')"
+          @click.stop="showCompanionQr"
+        >
+          <span class="material-symbols-outlined text-lg leading-none">qr_code_2</span>
         </button>
         <button
           class="rounded-lg border border-white/10 bg-black/40 p-2 text-white transition-colors hover:bg-white/20"
@@ -361,12 +469,26 @@ function editEncoding(): void {
       <div v-if="!compact" class="flex min-w-0 items-center gap-1.5 px-0.5">
         <span
           class="h-1.5 w-1.5 shrink-0 rounded-full"
-          :class="!online ? 'bg-red-500' : task ? 'animate-pulse bg-emerald-400' : 'bg-slate-500'"
+          :class="
+            !online
+              ? 'bg-red-500'
+              : phoneControlled
+                ? 'animate-pulse bg-amber-400'
+                : task
+                  ? 'animate-pulse bg-emerald-400'
+                  : 'bg-slate-500'
+          "
         ></span>
         <span
           class="truncate text-[11px] font-medium"
-          :class="!online ? 'text-red-400' : 'text-slate-200'"
-          >{{ !online ? t('device.noTaskOffline') : (task ?? t('device.idle')) }}</span
+          :class="!online ? 'text-red-400' : phoneControlled ? 'text-amber-300' : 'text-slate-200'"
+          >{{
+            !online
+              ? t('device.noTaskOffline')
+              : phoneControlled
+                ? t('device.companionControlled')
+                : (task ?? t('device.idle'))
+          }}</span
         >
       </div>
       <div class="flex min-w-0 items-center justify-between gap-1.5">

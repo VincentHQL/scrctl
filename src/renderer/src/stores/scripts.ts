@@ -47,8 +47,16 @@ export interface ScriptTab {
   project: string
   path: string
   name: string
+  /** Text editors use `text`; template images open as a read-only data-URL preview. */
+  kind: 'text' | 'image'
   content: string
   saved: string
+}
+
+const IMAGE_EXT = /\.(png|jpe?g|webp|gif|bmp)$/i
+
+export function isImagePath(path: string): boolean {
+  return IMAGE_EXT.test(path)
 }
 
 export interface ScriptProblem {
@@ -92,6 +100,7 @@ export function scriptError(error: unknown): string {
 }
 
 export function languageOf(path: string): string {
+  if (isImagePath(path)) return t('studio.imagePreview')
   if (path.endsWith('.js')) return 'JavaScript'
   if (path.endsWith('.json')) return 'JSON'
   if (path.endsWith('.yaml') || path.endsWith('.yml')) return 'YAML'
@@ -159,6 +168,7 @@ export const useScriptsStore = defineStore('scripts', () => {
   })
 
   function dirty(tab: ScriptTab): boolean {
+    if (tab.kind === 'image') return false
     return tab.content !== tab.saved
   }
 
@@ -315,8 +325,12 @@ export const useScriptsStore = defineStore('scripts', () => {
       activeId.value = id
       return
     }
-    const content = await window.scrctl.scripts.read(project, path)
-    tabs.value.push({ id, project, path, name: baseName(path), content, saved: content })
+    const kind = isImagePath(path) ? 'image' : 'text'
+    const content =
+      kind === 'image'
+        ? await window.scrctl.scripts.readImage(project, path)
+        : await window.scrctl.scripts.read(project, path)
+    tabs.value.push({ id, project, path, name: baseName(path), kind, content, saved: content })
     activeId.value = id
     problems.value = []
     cursor.value = { line: 1, col: 1 }
@@ -332,7 +346,7 @@ export const useScriptsStore = defineStore('scripts', () => {
 
   function updateContent(text: string): void {
     const tab = activeTab.value
-    if (!tab || tab.content === text) return
+    if (!tab || tab.kind === 'image' || tab.content === text) return
     tab.content = text
   }
 
@@ -346,6 +360,7 @@ export const useScriptsStore = defineStore('scripts', () => {
 
   /** Replaces the text of a tab from outside the editor; the editor of the active tab follows. */
   function setTabContent(tab: ScriptTab, text: string): void {
+    if (tab.kind === 'image') return
     tab.content = text
     if (tab.id === activeId.value) externalEdit.value = { id: tab.id, text, token: ++externalToken }
   }
@@ -360,7 +375,7 @@ export const useScriptsStore = defineStore('scripts', () => {
   }
 
   async function save(tab: ScriptTab | null = activeTab.value): Promise<void> {
-    if (!tab || !dirty(tab)) return
+    if (!tab || tab.kind === 'image' || !dirty(tab)) return
     await window.scrctl.scripts.write(tab.project, tab.path, tab.content)
     tab.saved = tab.content
     log('output', 'SUCCESS', t('studio.log.saved', { path: `${tab.project}/${tab.path}` }))

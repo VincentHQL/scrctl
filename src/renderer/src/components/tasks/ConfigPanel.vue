@@ -27,6 +27,14 @@ const targetName = computed(() => {
 const nextRun = computed(() => (props.task.nextRunAt ? whenText(new Date(props.task.nextRunAt)) : '-'))
 const deviceArgsCount = computed(() => Object.keys(props.task.deviceArgs).length)
 const deviceArgsText = computed(() => JSON.stringify(props.task.deviceArgs, null, 2))
+const nextTaskName = computed(() => {
+  if (!props.task.nextTaskId) return t('tasks.config.nextTaskNone')
+  return tasks.tasksById.get(props.task.nextTaskId)?.name ?? t('tasks.config.nextTaskNone')
+})
+const chainedFromText = computed(() => {
+  const names = tasks.tasks.filter((task) => task.nextTaskId === props.task.id).map((task) => task.name)
+  return names.length ? t('tasks.config.chainedFromList', { names: names.join('、') }) : t('tasks.config.chainedFromNone')
+})
 
 const timeoutText = computed(() => {
   const seconds = props.task.timeoutSeconds
@@ -41,7 +49,9 @@ const rows = computed(() => [
     [t('tasks.editor.project'), props.task.project],
     [t('tasks.editor.entry'), props.task.entry],
     [t('tasks.editor.timeout'), timeoutText.value],
-    [t('tasks.config.retries'), props.task.retries ? t('tasks.config.retriesMax', { n: props.task.retries }, props.task.retries) : t('tasks.editor.noRetry')]
+    [t('tasks.config.retries'), props.task.retries ? t('tasks.config.retriesMax', { n: props.task.retries }, props.task.retries) : t('tasks.editor.noRetry')],
+    [t('tasks.config.nextTask'), nextTaskName.value],
+    [t('tasks.config.chainedFrom'), chainedFromText.value]
   ] },
   { title: t('tasks.config.sectionTarget'), items: [
     [t('tasks.config.target'), t('tasks.config.targetSummary', { name: targetName.value, n: targetSerials.value.length, online: onlineCount.value }, targetSerials.value.length)],

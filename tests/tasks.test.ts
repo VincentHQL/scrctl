@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { TaskManager, type TaskManagerDeps } from '../src/main/tasks/manager.ts'
 import { MockRunner, UnavailableRunner, type TaskRunContext, type TaskRunner, type TaskRunOutcome } from '../src/main/tasks/runner.ts'
 import { argsForDevice, cleanDeviceArgs, parseArgs, validateDeviceArgs, validateTaskInput } from '../src/main/tasks/validate.ts'
-import type { TaskInput, TaskRunView } from '../src/shared/types.ts'
+import { MAX_TASK_CHAIN_DEPTH, type TaskInput, type TaskRunView } from '../src/shared/types.ts'
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 
@@ -588,6 +588,7 @@ test('tasks saved before per-device arguments load with no overrides', async () 
     const { manager } = make({ file })
     assert.equal(manager.snapshot().tasks.length, 1)
     assert.deepEqual(manager.snapshot().tasks[0].deviceArgs, {})
+    assert.equal(manager.snapshot().tasks[0].nextTaskId, '')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -664,4 +665,139 @@ test('removeDevice leaves group targets alone but still drops that serial\'s ove
   const [task] = manager.snapshot().tasks
   assert.deepEqual(task.target, { kind: 'group', groupId: 'g1' })
   assert.deepEqual(task.deviceArgs, { b: { count: 2 } })
+})
+
+const flushChain = async (): Promise<void> => {
+  await Promise.resolve()
+  await tick()
+}
+
+test('a succeeded device run chains to the next task on the same device', async () => {
+  const { manager, runner } = make({ maxConcurrent: 8 })
+  const second = manager.save(input({ name: '乙', target: { kind: 'devices', serials: ['a'] } }))
+  const first = manager.save(input({ name: '甲', nextTaskId: second.id, target: { kind: 'devices', serials: ['a'] } }))
+
+  await manager.run(first.id, { serials: ['a'] })
+  await tick()
+  runner.finish('a')
+  await flushChain()
+
+  const chained = manager.snapshot().runs.find((r) => r.taskId === second.id && r.serial === 'a')
+  assert.equal(chained?.trigger, 'chain')
+  assert.equal(chained?.state, 'running')
+  assert.equal(runner.started.filter((s) => s === 'a').length, 2)
+})
+
+test('failed or stopped runs do not chain', async () => {
+  const { manager, runner } = make({ maxConcurrent: 8 })
+  const second = manager.save(input({ name: '乙' }))
+  const first = manager.save(input({ name: '甲', nextTaskId: second.id }))
+
+  await manager.run(first.id, { serials: ['a'] })
+  await tick()
+  runner.finish('a', { ok: false, result: '挂了' })
+  await flushChain()
+  assert.equal(manager.snapshot().runs.some((r) => r.taskId === second.id), false)
+
+  await manager.run(first.id, { serials: ['b'] })
+  await tick()
+  manager.stop(first.id, ['b'])
+  await flushChain()
+  assert.equal(manager.snapshot().runs.some((r) => r.taskId === second.id), false)
+})
+
+test('devices that succeed in the same tick coalesce into one chained start', async () => {
+  const { manager, runner } = make({ maxConcurrent: 8 })
+  const second = manager.save(input({ name: '乙' }))
+  const first = manager.save(input({ name: '甲', nextTaskId: second.id }))
+
+  await manager.run(first.id, { serials: ['a', 'b', 'c'] })
+  await tick()
+  runner.finish('a')
+  runner.finish('b')
+  runner.finish('c')
+  await flushChain()
+
+  const history = manager.snapshot().history.filter((h) => h.taskId === second.id)
+  assert.equal(history.length, 0, 'second batch still running')
+  const chained = manager.snapshot().runs.filter((r) => r.taskId === second.id)
+  assert.equal(chained.length, 3)
+  assert.ok(chained.every((r) => r.trigger === 'chain'))
+  assert.equal(new Set(chained.map((r) => r.batchId)).size, 1, 'one coalesced batch')
+})
+
+test('chain hops across multiple tasks on one device', async () => {
+  const { manager, runner } = make({ maxConcurrent: 8 })
+  const third = manager.save(input({ name: '丙', target: { kind: 'devices', serials: ['a'] } }))
+  const second = manager.save(input({ name: '乙', nextTaskId: third.id, target: { kind: 'devices', serials: ['a'] } }))
+  const first = manager.save(input({ name: '甲', nextTaskId: second.id, target: { kind: 'devices', serials: ['a'] } }))
+
+  await manager.run(first.id, { serials: ['a'] })
+  await tick()
+  runner.finish('a')
+  await flushChain()
+  runner.finish('a')
+  await flushChain()
+
+  assert.equal(manager.snapshot().runs.find((r) => r.taskId === first.id)?.state, 'succeeded')
+  assert.equal(manager.snapshot().runs.find((r) => r.taskId === second.id)?.state, 'succeeded')
+  assert.equal(manager.snapshot().runs.find((r) => r.taskId === third.id)?.state, 'running')
+  assert.equal(manager.snapshot().runs.find((r) => r.taskId === third.id)?.trigger, 'chain')
+})
+
+test('nextTaskId rejects self links and cycles; remove clears inbound links', () => {
+  const { manager } = make()
+  const a = manager.save(input({ name: '甲' }))
+  assert.throws(() => manager.save({ ...input({ name: '甲', nextTaskId: a.id }), id: a.id }), /自己/)
+
+  const b = manager.save(input({ name: '乙', nextTaskId: a.id }))
+  assert.throws(() => manager.save({ ...input({ name: '甲', nextTaskId: b.id }), id: a.id }), /环/)
+
+  manager.save({ ...input({ name: '乙', nextTaskId: '' }), id: b.id })
+  manager.save({ ...input({ name: '甲', nextTaskId: b.id }), id: a.id })
+  assert.equal(manager.snapshot().tasks.find((t) => t.id === a.id)?.nextTaskId, b.id)
+
+  manager.remove(b.id)
+  assert.equal(manager.snapshot().tasks.find((t) => t.id === a.id)?.nextTaskId, '')
+})
+
+test('chain depth stops after MAX_TASK_CHAIN_DEPTH hops', async () => {
+  const { manager, runner } = make({ maxConcurrent: 8 })
+  const tasks = []
+  for (let i = 0; i <= MAX_TASK_CHAIN_DEPTH + 1; i++) {
+    tasks.push(manager.save(input({ name: `链${i}`, target: { kind: 'devices', serials: ['a'] } })))
+  }
+  for (let i = 0; i < tasks.length - 1; i++) {
+    manager.save({ ...input({ name: `链${i}`, nextTaskId: tasks[i + 1].id, target: { kind: 'devices', serials: ['a'] } }), id: tasks[i].id })
+  }
+
+  await manager.run(tasks[0].id, { serials: ['a'] })
+  for (let i = 0; i <= MAX_TASK_CHAIN_DEPTH; i++) {
+    await tick()
+    runner.finish('a')
+    await flushChain()
+  }
+
+  const lastAllowed = tasks[MAX_TASK_CHAIN_DEPTH]
+  const beyond = tasks[MAX_TASK_CHAIN_DEPTH + 1]
+  assert.equal(manager.snapshot().runs.find((r) => r.taskId === lastAllowed.id)?.state, 'succeeded')
+  assert.equal(manager.snapshot().runs.some((r) => r.taskId === beyond.id), false)
+  assert.ok(manager.logs(lastAllowed.id).some((row) => row.line.text.includes('上限')))
+})
+
+test('a failed chain start does not break the finished run', async () => {
+  const { manager, runner } = make({
+    maxConcurrent: 8,
+    scriptExists: async (project, entry) => !(project === 'SCR-DOUYIN-082' && entry === 'src/missing.js')
+  })
+  const second = manager.save(input({ name: '乙', entry: 'src/missing.js' }))
+  const first = manager.save(input({ name: '甲', nextTaskId: second.id }))
+
+  await manager.run(first.id, { serials: ['a'] })
+  await tick()
+  runner.finish('a')
+  await flushChain()
+
+  assert.equal(runOf(manager, 'a')?.state, 'succeeded')
+  assert.equal(manager.snapshot().runs.some((r) => r.taskId === second.id), false)
 })

@@ -74,6 +74,7 @@ const api: ScrctlApi = {
     tree: (project) => ipcRenderer.invoke(IPC.scriptsTree, project),
     argsSpec: (project) => ipcRenderer.invoke(IPC.scriptsArgsSpec, project),
     read: (project, file) => ipcRenderer.invoke(IPC.scriptsRead, project, file),
+    readImage: (project, file) => ipcRenderer.invoke(IPC.scriptsReadImage, project, file),
     write: (project, file, content) => ipcRenderer.invoke(IPC.scriptsWrite, project, file, content),
     createFile: (project, file) => ipcRenderer.invoke(IPC.scriptsCreateFile, project, file),
     createFolder: (project, folder) => ipcRenderer.invoke(IPC.scriptsCreateFolder, project, folder),
@@ -161,6 +162,15 @@ const api: ScrctlApi = {
 
   appearance: {
     setZoomFactor: (factor) => webFrame.setZoomFactor(factor)
+  },
+
+  companion: {
+    createInvite: (serial) => ipcRenderer.invoke(IPC.companionCreateInvite, serial),
+    status: () => ipcRenderer.invoke(IPC.companionStatus),
+    onRelayChange: (cb) => subscribe(IPC.companionRelayChanged, cb),
+    reclaim: (serial) => ipcRenderer.invoke(IPC.companionReclaim, serial),
+    getConfig: () => ipcRenderer.invoke(IPC.companionGetConfig),
+    setConfig: (config) => ipcRenderer.invoke(IPC.companionSetConfig, config)
   }
 }
 

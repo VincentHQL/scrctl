@@ -136,6 +136,8 @@ export interface ScrctlApi {
     /** The `args` defaults and `argsSchema` of the project's `project.json`; empty when there is none or it is unreadable. */
     argsSpec(project: string): Promise<ArgsSpec>
     read(project: string, file: string): Promise<string>
+    /** Image file as a `data:` URL for the studio preview. */
+    readImage(project: string, file: string): Promise<string>
     write(project: string, file: string, content: string): Promise<void>
     createFile(project: string, file: string): Promise<void>
     createFolder(project: string, folder: string): Promise<void>
@@ -256,5 +258,40 @@ export interface ScrctlApi {
   appearance: {
     /** page zoom of the calling window, 1 = 100% */
     setZoomFactor(factor: number): void
+  }
+
+  companion: {
+    /** QR invite for a device serial; payload is JSON for the Android companion app */
+    createInvite(serial: string): Promise<{
+      payload: {
+        v: number
+        host: string
+        port: number
+        token: string
+        serial: string
+        model?: string
+        name?: string
+      }
+      qrDataUrl: string
+      expiresAt: number
+    }>
+    status(): Promise<{
+      enabled: boolean
+      listening: boolean
+      port: number
+      host: string | null
+      clients: number
+      activeSerials: string[]
+    }>
+    /** Fires when phone companion takes or releases exclusive control of device serials. */
+    onRelayChange(cb: (payload: { activeSerials: string[] }) => void): Unsubscribe
+    /** Kick the phone companion and revoke its invite so Desktop can control the device again. */
+    reclaim(serial: string): Promise<boolean>
+    getConfig(): Promise<{ enabled: boolean; port: number; hostOverride: string }>
+    setConfig(config: {
+      enabled?: boolean
+      port?: number
+      hostOverride?: string
+    }): Promise<{ enabled: boolean; port: number; hostOverride: string }>
   }
 }

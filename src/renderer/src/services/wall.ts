@@ -17,3 +17,5 @@ export const VIEWPORT_MARGIN = '120px'
 /** Automatic restarts of a wall stream that died while its device is still online. */
 export const MAX_STREAM_RETRIES = 3
 export const STREAM_RETRY_DELAY_MS = 4000
+/** How often a wall tile rechecks after yielding to a phone companion relay. */
+export const COMPANION_WAIT_MS = 8000

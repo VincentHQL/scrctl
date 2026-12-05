@@ -80,6 +80,7 @@ function flatten(nodes: ScriptNode[], into: { path: string; folder: boolean }[] 
 /** Text of a file as the editor shows it: an open tab (maybe unsaved) wins over the disk. */
 async function readBuffer(scripts: ScriptsStore, project: string, path: string): Promise<string> {
   const tab = scripts.tabs.find((item) => item.project === project && item.path === path)
+  if (tab?.kind === 'image') throw new Error('image files are binary and cannot be read as text')
   return tab ? tab.content : window.scrctl.scripts.read(project, path)
 }
 

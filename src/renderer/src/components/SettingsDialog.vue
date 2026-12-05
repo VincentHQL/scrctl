@@ -79,6 +79,18 @@ async function loadTray(): Promise<void> {
   closeActionLoaded = closeAction.value
 }
 
+const companionForm = ref({ enabled: true, port: 27183, hostOverride: '' })
+let companionLoaded = JSON.stringify(companionForm.value)
+
+async function loadCompanion(): Promise<void> {
+  try {
+    companionForm.value = { ...(await window.scrctl.companion.getConfig()) }
+  } catch {
+    companionForm.value = { enabled: true, port: 27183, hostOverride: '' }
+  }
+  companionLoaded = JSON.stringify(companionForm.value)
+}
+
 const isMac = window.scrctl.platform === 'darwin'
 const updateStatus = ref<UpdateStatus>(emptyUpdateStatus('…', false))
 const updateBusy = computed(
@@ -243,6 +255,7 @@ watch(
       void loadAi()
       void loadTaskConfig()
       void loadTray()
+      void loadCompanion()
       void loadUpdateStatus()
     }
   }
@@ -334,6 +347,17 @@ async function save(): Promise<void> {
       closeAction.value = saved.closeAction
     } catch (error) {
       tab.value = 'general'
+      ui.notify(scriptError(error), 'error')
+      return
+    }
+  }
+  if (JSON.stringify(companionForm.value) !== companionLoaded) {
+    try {
+      const saved = await window.scrctl.companion.setConfig({ ...companionForm.value })
+      companionForm.value = { ...saved }
+      companionLoaded = JSON.stringify(companionForm.value)
+    } catch (error) {
+      tab.value = 'network'
       ui.notify(scriptError(error), 'error')
       return
     }
@@ -743,6 +767,35 @@ onBeforeUnmount(() => {
 
             <div class="space-y-1 text-[11px] text-slate-500">
               <p>{{ t('settings.taskConcurrencyNote', { min: taskRange.min, max: taskRange.max }) }}</p>
+            </div>
+          </template>
+
+          <template v-else-if="tab === 'network'">
+            <div class="space-y-3 rounded-lg border border-white/10 bg-white/5 p-3">
+              <label class="flex items-center gap-2 text-xs font-bold text-slate-200">
+                <input v-model="companionForm.enabled" type="checkbox" class="rounded border-white/20" />
+                {{ t('settings.companionEnabled') }}
+              </label>
+              <p class="text-[11px] text-slate-500">{{ t('settings.companionDesc') }}</p>
+              <label class="block space-y-1 text-xs text-slate-300">
+                <span>{{ t('settings.companionPort') }}</span>
+                <input
+                  v-model.number="companionForm.port"
+                  type="number"
+                  min="1"
+                  max="65535"
+                  class="w-full rounded border border-white/10 bg-[#131929] px-2.5 py-1.5 font-mono text-xs text-white outline-none focus:ring-1 focus:ring-primary"
+                />
+              </label>
+              <label class="block space-y-1 text-xs text-slate-300">
+                <span>{{ t('settings.companionHost') }}</span>
+                <input
+                  v-model="companionForm.hostOverride"
+                  type="text"
+                  :placeholder="t('settings.companionHostPlaceholder')"
+                  class="w-full rounded border border-white/10 bg-[#131929] px-2.5 py-1.5 font-mono text-xs text-white outline-none focus:ring-1 focus:ring-primary"
+                />
+              </label>
             </div>
           </template>
 

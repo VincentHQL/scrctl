@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DeviceTile from './DeviceTile.vue'
 import { runBatchAction } from '@/services/actions'
+import { useCompanionStore } from '@/stores/companion'
 import { useFiltersStore } from '@/stores/filters'
 import { useSelectionStore } from '@/stores/selection'
 import { useTasksStore } from '@/stores/tasks'
@@ -16,6 +17,7 @@ const selection = useSelectionStore()
 const tasks = useTasksStore()
 const ui = useUiStore()
 const groups = useGroupsStore()
+const companion = useCompanionStore()
 
 const compact = computed(() => filters.viewMode === 'compact')
 
@@ -31,7 +33,18 @@ const STATE_STYLE = {
 } as const
 
 function open(device: DeviceView): void {
+  if (companion.isControlled(device.serial)) return
   void window.scrctl.windows.openPopout(device.serial)
+}
+
+async function reclaim(device: DeviceView): Promise<void> {
+  if (!companion.isControlled(device.serial) || companion.isReclaiming(device.serial)) return
+  try {
+    await companion.reclaim(device.serial)
+    void window.scrctl.windows.openPopout(device.serial)
+  } catch (error) {
+    ui.notify(error instanceof Error ? error.message : String(error), 'error')
+  }
 }
 
 const allSelected = computed(
@@ -110,7 +123,18 @@ function groupName(serial: string): string {
           <td class="py-2.5 text-slate-400">{{ tasks.taskOf(d.serial) ?? '-' }}</td>
           <td class="py-2.5 pr-2 text-right" @click.stop>
             <button
-              v-if="d.state === 'online'"
+              v-if="d.state === 'online' && companion.isControlled(d.serial)"
+              class="inline-flex items-center gap-1 rounded-md bg-amber-400 px-2.5 py-1 text-[11px] font-bold text-slate-900 hover:bg-amber-300 disabled:opacity-60"
+              :disabled="companion.isReclaiming(d.serial)"
+              @click="reclaim(d)"
+            >
+              <span class="material-symbols-outlined text-sm leading-none">phonelink_erase</span>
+              {{
+                companion.isReclaiming(d.serial) ? t('device.companionReclaiming') : t('device.companionReclaim')
+              }}
+            </button>
+            <button
+              v-else-if="d.state === 'online'"
               class="rounded-md bg-primary px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700"
               @click="open(d)"
             >

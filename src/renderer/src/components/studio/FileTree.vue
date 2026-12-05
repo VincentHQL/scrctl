@@ -12,6 +12,7 @@ const ui = useUiStore()
 
 function icon(node: ScriptNode): string {
   if (node.kind === 'folder') return 'folder'
+  if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(node.name)) return 'image'
   if (node.name.endsWith('.js')) return 'javascript'
   if (node.name.endsWith('.json')) return 'data_object'
   if (node.name.endsWith('.yaml') || node.name.endsWith('.yml')) return 'tune'

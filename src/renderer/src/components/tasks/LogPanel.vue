@@ -3,13 +3,15 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { TaskLogLevel, TaskLogLine } from '@shared/types'
 import { hms } from '@/services/taskFormat'
+import { useDevicesStore } from '@/stores/devices'
 import { useTasksStore } from '@/stores/tasks'
 
 const props = defineProps<{ taskId: string; serial: string | null }>()
-defineEmits<{ clearFocus: [] }>()
+const emit = defineEmits<{ focus: [serial: string | null] }>()
 
 const { t } = useI18n()
 const tasks = useTasksStore()
+const devices = useDevicesStore()
 
 interface Row {
   serial: string
@@ -51,6 +53,15 @@ const generation = computed(() =>
 )
 watch(() => [props.taskId, generation.value], () => void reload())
 
+/** devices that have a run or a log line for this task, ordered by device number */
+const deviceOptions = computed(() => {
+  const set = new Set<string>()
+  for (const run of tasks.runsOf(props.taskId)) set.add(run.serial)
+  for (const row of rows.value) set.add(row.serial)
+  const order = (serial: string): number => devices.bySerial.get(serial)?.number ?? Number.MAX_SAFE_INTEGER
+  return [...set].sort((a, b) => order(a) - order(b) || a.localeCompare(b))
+})
+
 const visible = computed(() => {
   const q = query.value.trim()
   const out = rows.value.filter(({ serial, line }) => {
@@ -79,15 +90,18 @@ function onScroll(): void {
 const LEVEL_CLASS: Record<TaskLogLevel, string> = { sys: 'text-slate-600', i: 'text-slate-300', w: 'text-amber-300', e: 'text-red-400' }
 const LEVEL_TAG: Record<TaskLogLevel, string> = { sys: '--', i: 'I', w: 'W', e: 'E' }
 
-const focusLabel = computed(() => {
-  if (!props.serial) return t('tasks.log.allDevices')
-  const d = tasks.deviceLabel(props.serial)
-  return d.number !== null ? `${d.name} #${d.number}` : d.name
-})
-
 function numberOf(serial: string): string {
   const d = tasks.deviceLabel(serial)
   return d.number !== null ? `#${d.number}` : serial
+}
+
+function deviceOptionLabel(serial: string): string {
+  const d = tasks.deviceLabel(serial)
+  return d.number !== null ? `#${d.number} ${d.name}` : d.name
+}
+
+function onDeviceFilter(value: string): void {
+  emit('focus', value || null)
 }
 </script>
 
@@ -98,8 +112,18 @@ function numberOf(serial: string): string {
         <span class="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
           <span class="material-symbols-outlined text-base">terminal</span>{{ t('tasks.log.title') }}
         </span>
-        <span class="truncate rounded-md bg-white/5 px-2 py-0.5 text-[11px] text-slate-300">{{ focusLabel }}</span>
-        <button v-if="serial" class="text-[11px] text-blue-400 hover:underline" @click="$emit('clearFocus')">{{ t('tasks.log.viewAll') }}</button>
+        <div class="relative min-w-0">
+          <span class="material-symbols-outlined pointer-events-none absolute top-1/2 left-1.5 -translate-y-1/2 text-sm text-slate-500">smartphone</span>
+          <select
+            class="max-w-[11rem] truncate rounded-md border border-white/10 bg-white/5 py-1 pr-6 pl-6 text-[11px] text-slate-200 outline-none focus:ring-1 focus:ring-primary"
+            :value="serial ?? ''"
+            :title="t('tasks.log.deviceFilter')"
+            @change="onDeviceFilter(($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">{{ t('tasks.log.allDevices') }}</option>
+            <option v-for="s in deviceOptions" :key="s" :value="s">{{ deviceOptionLabel(s) }}</option>
+          </select>
+        </div>
       </div>
       <div class="flex items-center gap-2 text-[11px]">
         <div class="flex items-center gap-0.5 rounded-md bg-white/5 p-0.5 font-bold">

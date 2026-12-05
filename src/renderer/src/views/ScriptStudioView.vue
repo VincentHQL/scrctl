@@ -7,6 +7,7 @@ import AiAssistantPanel from '@/components/studio/AiAssistantPanel.vue'
 import Breadcrumbs from '@/components/studio/Breadcrumbs.vue'
 import CodeEditor from '@/components/studio/CodeEditor.vue'
 import ConsolePanel from '@/components/studio/ConsolePanel.vue'
+import ImagePreview from '@/components/studio/ImagePreview.vue'
 import DiffReview from '@/components/studio/DiffReview.vue'
 import DocsPanel from '@/components/studio/DocsPanel.vue'
 import EditorTabs from '@/components/studio/EditorTabs.vue'
@@ -141,8 +142,14 @@ onUnmounted(() => {
             @accept="assistant.decide(assistant.review.id, true)"
             @reject="assistant.decide(assistant.review.id, false)"
           />
+          <ImagePreview
+            v-if="scripts.activeTab?.kind === 'image'"
+            :key="scripts.activeTab.id"
+            :src="scripts.activeTab.content"
+            :path="scripts.activeTab.path"
+          />
           <CodeEditor
-            v-if="scripts.activeTab"
+            v-else-if="scripts.activeTab"
             :key="scripts.activeTab.id"
             :path="scripts.activeTab.path"
             :initial="scripts.activeTab.content"

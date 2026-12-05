@@ -21,6 +21,9 @@ const devices: typeof zhCN = {
     removedFromGroup: 'Device {n} was removed from its group',
     cannotRemoveOnline: 'Online devices cannot be removed, disconnect them first',
     connecting: 'Connecting to the screen…',
+    companionControlled: 'Controlled by phone',
+    companionReclaim: 'Take back control',
+    companionReclaiming: 'Taking back…',
     unauthorized: 'Unauthorized',
     commError: 'Communication error',
     offlineStandby: 'Device offline',
@@ -34,6 +37,16 @@ const devices: typeof zhCN = {
     infoId: 'Device ID',
     infoSerial: 'Serial number',
     infoTitle: 'Device details'
+  },
+  companion: {
+    title: 'Phone remote',
+    hint: 'Scan with scrctl-android on the same LAN. Desktop proxies undecoded video and accepts touch input.',
+    loading: 'Generating QR code…',
+    qrAlt: 'Phone remote invite QR code',
+    expiresIn: 'Expires in {n}s',
+    expired: 'Expired — refresh',
+    refresh: 'Refresh QR',
+    payload: 'Invite payload'
   },
   popout: {
     disconnected: 'Disconnected',

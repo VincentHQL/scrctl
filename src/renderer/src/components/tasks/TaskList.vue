@@ -154,6 +154,10 @@ function toggle(task: TaskView): void {
         <div class="mt-2 flex items-center gap-1 text-[10px] text-slate-500">
           <span class="material-symbols-outlined text-xs">devices</span><span class="truncate">{{ targetText(task) }}</span>
         </div>
+        <div v-if="task.nextTaskId && tasks.tasksById.get(task.nextTaskId)" class="mt-1 flex items-center gap-1 text-[10px] text-slate-500">
+          <span class="material-symbols-outlined text-xs">subdirectory_arrow_right</span>
+          <span class="truncate">{{ t('tasks.list.chainTo', { name: tasks.tasksById.get(task.nextTaskId)!.name }) }}</span>
+        </div>
 
         <div v-if="progress(task).total" class="mt-2.5">
           <div class="mb-1 flex justify-between text-[10px] text-slate-500">

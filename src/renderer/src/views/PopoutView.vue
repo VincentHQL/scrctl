@@ -21,70 +21,78 @@ let handle: StreamHandle | null = null
 let decoder: H264Decoder | null = null
 let lastMove = 0
 
-// frame rate overlay: frames painted during the last full second
+// frame rate / latency overlay: frames painted during the last full second
 const fps = ref(0)
+const latencyMs = ref<number | null>(null)
 let fpsFrames = 0
 let fpsTimer: ReturnType<typeof setInterval> | null = null
+/** deviceTimeUs ≈ clientWallUs + clockOffsetUs; null until the first TIME reply */
+let clockOffsetUs: number | null = null
+let latencyEma: number | null = null
+const LATENCY_EMA_ALPHA = 0.25
 
-/**
- * The window matches the picture to within a few pixels (rounding), so the canvas fills the area with no
- * gap at all. With a bigger difference the picture keeps its ratio and is letterboxed instead.
- */
-const tight = ref(false)
+const streamStatsLabel = computed(() => {
+  const parts = [`${fps.value} FPS`]
+  if (latencyMs.value != null) parts.push(`${latencyMs.value}ms`)
+  return parts.join(' · ')
+})
 
-function updateTight(): void {
-  const el = canvas.value
-  const area = el?.parentElement
-  if (!el || !area || !el.width || !el.height || !area.clientHeight) {
-    tight.value = false
-    return
-  }
-  tight.value = Math.abs(area.clientWidth - (area.clientHeight * el.width) / el.height) <= 3
-}
-
-/** true once the main process enforces the ratio natively while the window is dragged */
-let aspectLocked = false
-let settled: { w: number; h: number } | null = null
 let snapTimer: ReturnType<typeof setTimeout> | null = null
 
-/** Lock manual resizing to the device's aspect ratio; the button bar is not part of the picture. */
+/** How far the video area is from the device aspect, in CSS pixels (0 = exact match). */
+function aspectDrift(): number {
+  const el = canvas.value
+  const area = el?.parentElement
+  if (!el || !area || !el.width || !el.height || !area.clientHeight) return 0
+  return Math.abs(area.clientWidth - (area.clientHeight * el.width) / el.height)
+}
+
+/** Lock manual resizing to the device's aspect ratio; chrome outside the picture is passed as extraHeight. */
 async function lockAspect(el: HTMLCanvasElement): Promise<void> {
   const area = el.parentElement
   if (!area || !el.width || !el.height) return
   try {
     await window.scrctl.windows.setAspectRatio(el.width / el.height, window.innerHeight - area.clientHeight)
-    aspectLocked = true
   } catch {
-    // older main process / platform without support: fall back to snapping after the drag
-    aspectLocked = false
+    // older main process / platform without support: snapToAspect covers the drag end
   }
 }
 
-/** Fallback: after a manual resize, snap the window back to the picture's ratio along the dragged edge. */
+/**
+ * After a resize, force the window back onto the picture's ratio.
+ * Prefer growing the short side: shrinking the long side often loses to the OS min width
+ * (title bar), which is what left the side black bars when the window was very small.
+ */
 function snapToAspect(): void {
   const el = canvas.value
   const area = el?.parentElement
-  if (aspectLocked || !el || !area || !el.width || !el.height) return
+  if (!el || !area || !el.width || !el.height) return
   const w = window.innerWidth
   const h = window.innerHeight
-  if (!settled) {
-    settled = { w, h }
-    return
-  }
   const bar = h - area.clientHeight
   const ratio = el.width / el.height
-  const byWidth = Math.abs(w - settled.w) >= Math.abs(h - settled.h)
-  const targetW = byWidth ? w : Math.round((h - bar) * ratio)
-  const targetH = byWidth ? Math.round(w / ratio) + bar : h
+  const contentH = h - bar
+  const idealW = Math.round(contentH * ratio)
+  const idealH = Math.round(w / ratio) + bar
+  if (Math.abs(w - idealW) <= 3) return
+
+  let targetW = w
+  let targetH = h
+  if (w > idealW) {
+    // too wide for the current height → raise the height (width may be pinned by the OS)
+    targetH = idealH
+  } else {
+    // too narrow → widen
+    targetW = idealW
+  }
   if (Math.abs(targetW - w) > 1 || Math.abs(targetH - h) > 1) {
     window.resizeTo(window.outerWidth + (targetW - w), window.outerHeight + (targetH - h))
   }
-  settled = { w: targetW, h: targetH }
 }
 
 function onWindowResize(): void {
-  updateTight()
-  if (aspectLocked) return
+  // Native aspect lock can still slip near the OS minimum size; snap when it drifts.
+  if (aspectDrift() <= 3) return
   if (snapTimer) clearTimeout(snapTimer)
   snapTimer = setTimeout(snapToAspect, 150)
 }
@@ -95,8 +103,9 @@ function fitWindow(el: HTMLCanvasElement): void {
   if (!area) return
   const barHeight = window.innerHeight - area.clientHeight
   let scale = Math.min(960 / el.width, 720 / el.height, 1)
-  // enforce the minimum width by scaling both sides, otherwise the extra width shows up as black bars
-  if (el.width * scale < 320) scale = 320 / el.width
+  // stay above the aspect-locked minimum width so the first layout does not letterbox
+  const minW = 360
+  if (el.width * scale < minW) scale = minW / el.width
   const width = Math.round(el.width * scale)
   const height = Math.round(el.height * scale)
   window.resizeTo(
@@ -112,19 +121,25 @@ function draw(frame: VideoFrame): void {
       const landscapeChanged = el.width > el.height !== frame.displayWidth > frame.displayHeight
       el.width = frame.displayWidth
       el.height = frame.displayHeight
-      // the new ratio has to be in place before the window is resized to it
-      settled = null
       // decided now: `status` is already 'live' by the time the lock has been applied
       const needFit = status.value !== 'live' || landscapeChanged
       void lockAspect(el).then(() => {
         if (needFit) fitWindow(el)
-        // measured after the window has been resized and laid out
-        requestAnimationFrame(updateTight)
+        requestAnimationFrame(() => {
+          if (aspectDrift() > 3) snapToAspect()
+        })
       })
     }
     el.getContext('2d')?.drawImage(frame, 0, 0)
     if (status.value !== 'live') status.value = 'live'
     fpsFrames++
+    if (clockOffsetUs != null && Number.isFinite(frame.timestamp)) {
+      const sample = (Date.now() * 1000 - frame.timestamp + clockOffsetUs) / 1000
+      if (sample >= 0 && sample < 60_000) {
+        latencyEma = latencyEma == null ? sample : latencyEma * (1 - LATENCY_EMA_ALPHA) + sample * LATENCY_EMA_ALPHA
+        latencyMs.value = Math.round(latencyEma)
+      }
+    }
   }
   frame.close()
 }
@@ -137,6 +152,8 @@ function onEvent(e: StreamEvent): void {
   if (e.type === 'started') {
     deviceName.value = e.name
     document.title = `${e.name} (${props.serial})`
+  } else if (e.type === 'clock') {
+    clockOffsetUs = e.offsetUs
   } else if (e.type === 'error') {
     status.value = 'error'
     message.value = e.message
@@ -153,6 +170,9 @@ function connect(): void {
   decoder?.close()
   status.value = 'connecting'
   message.value = ''
+  clockOffsetUs = null
+  latencyEma = null
+  latencyMs.value = null
   // the pop-out window shows the real picture: the GPU decoder unless the settings say otherwise
   decoder = new H264Decoder({
     hardware: settings.settings.hardwareDecode,
@@ -461,8 +481,8 @@ const buttons = computed<{ key: Extract<ControlEvent, { type: 'key' }>['key']; i
     <div class="relative flex min-h-0 flex-1 items-center justify-center">
       <canvas
         ref="canvas"
-        class="touch-none select-none"
-        :class="[tight ? 'h-full w-full' : 'max-h-full max-w-full', { invisible: status !== 'live' }]"
+        class="h-full w-full touch-none select-none"
+        :class="{ invisible: status !== 'live' }"
         @pointerdown="onPointerDown"
         @pointermove="onPointerMove"
         @pointerup="onPointerUp"
@@ -473,7 +493,7 @@ const buttons = computed<{ key: Extract<ControlEvent, { type: 'key' }>['key']; i
       <span
         v-if="settings.settings.showFps && status === 'live'"
         class="pointer-events-none absolute top-1.5 right-2 rounded bg-black/60 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400"
-        >{{ fps }} FPS</span
+        >{{ streamStatsLabel }}</span
       >
 
       <div

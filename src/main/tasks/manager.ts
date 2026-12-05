@@ -5,6 +5,7 @@ import { isDue, nextRunAt } from '../../shared/schedule.ts'
 import {
   isTaskRunActive,
   MAX_CONCURRENT_TASK_RUNS,
+  MAX_TASK_CHAIN_DEPTH,
   type TaskDef,
   type TaskGroupInfo,
   type TaskHistoryEntry,
@@ -24,7 +25,14 @@ import { TaskQueue } from '../queue.ts'
 import { DeviceRuns } from './deviceRuns.ts'
 import type { TaskRunContext, TaskRunner, TaskRunOutcome } from './runner.ts'
 import { emptyTaskState, loadTaskState, saveTaskState } from './store.ts'
-import { argsForDevice, cleanDeviceArgs, parseArgs, validateTaskInput } from './validate.ts'
+import {
+  argsForDevice,
+  cleanDeviceArgs,
+  cleanNextTaskId,
+  parseArgs,
+  validateNextTaskId,
+  validateTaskInput
+} from './validate.ts'
 
 export const MAX_LOG_LINES = 2000
 export const MAX_HISTORY_PER_TASK = 50
@@ -64,6 +72,13 @@ interface RunRecord extends TaskRunView {
   logs: TaskLogLine[]
   controller: AbortController
   timer: NodeJS.Timeout | null
+  /** 0 for a normal start; each chained hop increments */
+  chainDepth: number
+}
+
+interface PendingChain {
+  serials: Set<string>
+  depth: number
 }
 
 interface Batch {
@@ -138,11 +153,16 @@ export class TaskManager extends EventEmitter {
   private groups: Record<string, TaskGroupInfo>
   private readonly runs = new Map<string, RunRecord>()
   private readonly batches = new Map<string, Batch>()
+  /** nextTaskId → devices waiting to start that task in the same microtask flush */
+  private readonly pendingChain = new Map<string, PendingChain>()
+  private chainFlushScheduled = false
   private autostart: string[] = []
   private scheduleTimer: NodeJS.Timeout | null = null
   private offlineTimer: NodeJS.Timeout | null = null
   private emitTimer: NodeJS.Timeout | null = null
   private started = false
+  /** true after shutdown(); chain starts are refused */
+  private closed = false
   private readonly devices: DeviceRuns
   private devicesLoaded: boolean
 
@@ -177,6 +197,9 @@ export class TaskManager extends EventEmitter {
   /** Stops the timers and every run that is still going. */
   shutdown(): void {
     this.started = false
+    this.closed = true
+    this.pendingChain.clear()
+    this.chainFlushScheduled = false
     if (this.scheduleTimer) clearInterval(this.scheduleTimer)
     if (this.offlineTimer) clearInterval(this.offlineTimer)
     if (this.emitTimer) clearTimeout(this.emitTimer)
@@ -193,7 +216,9 @@ export class TaskManager extends EventEmitter {
         ...task,
         nextRunAt: nextRunAt(task.schedule, parseDate(task.lastScheduled), now)?.toISOString() ?? null
       })),
-      runs: [...this.runs.values()].map(({ logs: _logs, controller: _controller, timer: _timer, ...view }) => ({ ...view })),
+      runs: [...this.runs.values()].map(
+        ({ logs: _logs, controller: _controller, timer: _timer, chainDepth: _chainDepth, ...view }) => ({ ...view })
+      ),
       history: this.history,
       groups: this.groups,
       runner: this.deps.runner.info,
@@ -261,6 +286,8 @@ export class TaskManager extends EventEmitter {
     const error = validateTaskInput(input)
     if (error) throw new Error(error)
     const existing = input.id ? this.requireTask(input.id) : undefined
+    const nextError = validateNextTaskId(input.nextTaskId, existing?.id, this.tasks)
+    if (nextError) throw new Error(nextError)
     const fields = {
       name: input.name.trim(),
       project: input.project,
@@ -270,7 +297,10 @@ export class TaskManager extends EventEmitter {
       target: cleanTarget(input.target),
       schedule: cleanSchedule(input.schedule),
       timeoutSeconds: input.timeoutSeconds,
-      retries: input.retries
+      retries: input.retries,
+      // omit on update keeps the previous link; empty string clears it
+      nextTaskId:
+        input.nextTaskId !== undefined ? cleanNextTaskId(input.nextTaskId) : (existing?.nextTaskId ?? '')
     }
     let task: TaskDef
     if (existing) {
@@ -318,6 +348,8 @@ export class TaskManager extends EventEmitter {
     }
     for (const [batchId, batch] of this.batches) if (batch.taskId === id) this.batches.delete(batchId)
     this.tasks = this.tasks.filter((t) => t.id !== id)
+    for (const task of this.tasks) if (task.nextTaskId === id) task.nextTaskId = ''
+    this.pendingChain.delete(id)
     this.history = this.history.filter((h) => h.taskId !== id)
     this.afterTasksChanged()
   }
@@ -424,7 +456,10 @@ export class TaskManager extends EventEmitter {
    * Starts a task on `serials` (default: its targets). Devices that already run it are skipped.
    * Rejects when nothing could be started.
    */
-  async run(taskId: string, options: { serials?: string[]; trigger?: TaskTrigger } = {}): Promise<TaskStartResult> {
+  async run(
+    taskId: string,
+    options: { serials?: string[]; trigger?: TaskTrigger; chainDepth?: number } = {}
+  ): Promise<TaskStartResult> {
     const task = this.requireTask(taskId)
     const info = this.deps.runner.info
     if (!info.available) throw new Error(info.message)
@@ -435,6 +470,7 @@ export class TaskManager extends EventEmitter {
     if (!serials.length) throw new Error(tr('taskMgr.noRunnableDevices'))
 
     const trigger = options.trigger ?? 'manual'
+    const chainDepth = options.chainDepth ?? 0
     const batchId = newId('b')
     const result: TaskStartResult = { started: [], skipped: [] }
     const created: RunRecord[] = []
@@ -447,7 +483,7 @@ export class TaskManager extends EventEmitter {
         result.skipped.push({ serial, reason: tr('taskMgr.deviceBusy') })
         continue
       }
-      created.push(this.createRun(task, serial, trigger, batchId))
+      created.push(this.createRun(task, serial, trigger, batchId, chainDepth))
       result.started.push(serial)
     }
     if (!created.length) {
@@ -471,7 +507,13 @@ export class TaskManager extends EventEmitter {
     return result
   }
 
-  private createRun(task: TaskDef, serial: string, trigger: TaskTrigger, batchId: string): RunRecord {
+  private createRun(
+    task: TaskDef,
+    serial: string,
+    trigger: TaskTrigger,
+    batchId: string,
+    chainDepth: number
+  ): RunRecord {
     const record: RunRecord = {
       taskId: task.id,
       serial,
@@ -485,7 +527,8 @@ export class TaskManager extends EventEmitter {
       result: '',
       logs: [],
       controller: new AbortController(),
-      timer: null
+      timer: null,
+      chainDepth
     }
     this.runs.set(key(task.id, serial), record)
     return record
@@ -628,6 +671,47 @@ export class TaskManager extends EventEmitter {
       }
     }
     this.emitChanged()
+    if (state === 'succeeded') this.maybeEnqueueChain(run)
+  }
+
+  /** Queues the next task for this device after a success; same-tick starts are merged. */
+  private maybeEnqueueChain(run: RunRecord): void {
+    if (this.closed) return
+    const task = this.tasks.find((t) => t.id === run.taskId)
+    const nextId = task?.nextTaskId
+    if (!nextId) return
+    const next = this.tasks.find((t) => t.id === nextId)
+    if (!next) return
+    const nextDepth = run.chainDepth + 1
+    if (nextDepth > MAX_TASK_CHAIN_DEPTH) {
+      this.log(run, 'w', tr('taskMgr.chainDepthLimit', { max: MAX_TASK_CHAIN_DEPTH }))
+      return
+    }
+    this.log(run, 'sys', tr('taskMgr.chainNext', { name: next.name }))
+    const pending = this.pendingChain.get(nextId)
+    if (pending) {
+      pending.serials.add(run.serial)
+      pending.depth = Math.max(pending.depth, nextDepth)
+    } else {
+      this.pendingChain.set(nextId, { serials: new Set([run.serial]), depth: nextDepth })
+    }
+    if (this.chainFlushScheduled) return
+    this.chainFlushScheduled = true
+    void Promise.resolve().then(() => void this.flushChain())
+  }
+
+  private async flushChain(): Promise<void> {
+    this.chainFlushScheduled = false
+    const queued = [...this.pendingChain.entries()]
+    this.pendingChain.clear()
+    for (const [taskId, { serials, depth }] of queued) {
+      if (this.closed) return
+      try {
+        await this.run(taskId, { serials: [...serials], trigger: 'chain', chainDepth: depth })
+      } catch (error) {
+        console.error('task chain start failed', taskId, messageOf(error))
+      }
+    }
   }
 
   private addHistory(entry: TaskHistoryEntry): void {

@@ -408,6 +408,7 @@ function runnerCtx(): TaskRunContext {
     schedule: { kind: 'manual', enabled: false },
     timeoutSeconds: 0,
     retries: 0,
+    nextTaskId: '',
     createdAt: new Date().toISOString()
   }
   return { task, serial: 'dev1', args: {}, signal: new AbortController().signal, running: () => undefined, progress: () => undefined, log: () => undefined }

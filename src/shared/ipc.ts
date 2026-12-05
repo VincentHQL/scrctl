@@ -29,6 +29,7 @@ export const IPC = {
   scriptsTree: 'scripts:tree',
   scriptsArgsSpec: 'scripts:argsSpec',
   scriptsRead: 'scripts:read',
+  scriptsReadImage: 'scripts:readImage',
   scriptsWrite: 'scripts:write',
   scriptsCreateFile: 'scripts:createFile',
   scriptsCreateFolder: 'scripts:createFolder',
@@ -93,5 +94,11 @@ export const IPC = {
   updateCheck: 'update:check',
   updateDownload: 'update:download',
   updateOpenDownload: 'update:openDownload',
-  updateChanged: 'update:changed'
+  updateChanged: 'update:changed',
+  companionCreateInvite: 'companion:createInvite',
+  companionStatus: 'companion:status',
+  companionGetConfig: 'companion:getConfig',
+  companionSetConfig: 'companion:setConfig',
+  companionRelayChanged: 'companion:relayChanged',
+  companionReclaim: 'companion:reclaim'
 } as const

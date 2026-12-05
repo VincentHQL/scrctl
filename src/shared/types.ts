@@ -53,9 +53,11 @@ export type StreamEvent =
   | { type: 'session'; serial: string; profile: StreamProfile; width: number; height: number }
   | { type: 'stopped'; serial: string; profile: StreamProfile; reason?: string }
   | { type: 'error'; serial: string; profile: StreamProfile; message: string }
+  /** NTP-style clock offset: deviceTimeUs ≈ clientTimeUs + offsetUs (wall µs). */
+  | { type: 'clock'; serial: string; profile: StreamProfile; offsetUs: number }
 
 export type ControlEvent =
-  | { type: 'touch'; action: 'down' | 'move' | 'up'; x: number; y: number }
+  | { type: 'touch'; action: 'down' | 'move' | 'up'; x: number; y: number; pointerId?: number }
   | {
       type: 'key'
       key:
@@ -263,20 +265,30 @@ export interface TaskDef {
   timeoutSeconds: number
   /** extra attempts after a failed run, 0..3 */
   retries: number
+  /**
+   * After a device succeeds this task, start that task on the same device.
+   * Empty string = no chain.
+   */
+  nextTaskId: string
   createdAt: string
   /** when the scheduler last started the task (ISO) */
   lastScheduled?: string
 }
 
 /** What the editor submits; the id is absent for a new task. */
-export type TaskInput = Omit<TaskDef, 'id' | 'createdAt' | 'lastScheduled' | 'deviceArgs'> & {
+export type TaskInput = Omit<TaskDef, 'id' | 'createdAt' | 'lastScheduled' | 'deviceArgs' | 'nextTaskId'> & {
   id?: string
   /** absent means no overrides */
   deviceArgs?: TaskDeviceArgs
+  /** absent or empty means no chain */
+  nextTaskId?: string
 }
 
 export type TaskRunState = 'pending' | 'preparing' | 'running' | 'succeeded' | 'failed' | 'stopped'
-export type TaskTrigger = 'manual' | 'schedule' | 'retry'
+export type TaskTrigger = 'manual' | 'schedule' | 'retry' | 'chain'
+
+/** Max hops for per-device task chaining; stops runaway loops if config forms a cycle at runtime. */
+export const MAX_TASK_CHAIN_DEPTH = 16
 
 export function isTaskRunActive(state: TaskRunState): boolean {
   return state === 'pending' || state === 'preparing' || state === 'running'

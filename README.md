@@ -16,6 +16,7 @@ scrctl 是一个基于 [scrcpy](https://github.com/Genymobile/scrcpy) 协议的 
 - **全尺寸投屏**:点击卡片弹出独立窗口,使用 1280 px、8 Mbps、60 fps 的视频流,支持鼠标和键盘操作(方向键、回车、退格、Tab 等也会转发到设备),并提供悬浮菜单。
 - **应用列表**:全尺寸窗口的悬浮菜单里可以搜索设备上的应用(可显示系统应用),按页加载并显示应用图标,点击即可在该设备上启动应用。应用列表通过控制通道向设备索取,窗口需要处于投屏状态。
 - **无线设备自动重连**:通过 `ip:port` 连接的无线设备掉线后会定时尝试重新连接;无线调试端口变化后会识别为同一台设备,保留原来的编号和分组。用户手动断开的设备不会被自动重连。
+- **手机遥控(局域网)**:设备卡片悬停菜单里的二维码可被 `scrctl-android` 扫描。鉴权后 Desktop 只透传 scrcpy 4.x 的 video/control 字节流(双 TCP),手机端自行 demux 与编码触控;同一设备遥控时本机停画(独占)。设置 →「手机遥控 / 局域网」可改端口与主机地址。音频暂未启用。
 - **群控**:开启「屏幕同步」后,在一台设备窗口里的触摸、按键和粘贴文本会按比例同步到所有已选设备。
 - **批量操作**:重启、关机、安装和卸载 APK、清理应用数据、上传文件、重连离线设备。
 - **分组与筛选**:自定义设备分组;按关键词(设备 ID、机型、序列号、连接方式)、系统版本、连接状态筛选;支持大图、紧凑和列表三种视图。
@@ -118,8 +119,8 @@ npm rebuild electron
 
 ## 设计说明
 
-- **协议**:主进程实现 scrcpy 4.x 的视频 socket 协议解析(`src/main/scrcpy/demux.ts`),通过 `adb forward` 连接设备上的服务端。控制通道回传的消息(应用列表和图标)由 `src/main/scrcpy/deviceMessages.ts` 解析。
-- **解码**:渲染进程使用 WebCodecs `VideoDecoder` 解码,再画到 canvas 上。
+- **协议**:主进程实现 scrcpy 4.x 的视频 socket 协议解析(`src/main/scrcpy/demux.ts`),通过 `adb forward` 连接设备上的服务端。控制通道回传的消息(应用列表和图标)由 `src/main/scrcpy/deviceMessages.ts` 解析。手机遥控走同一 scrcpy 线格式:Desktop 鉴权后透传裸 video/control socket(`src/main/companion/`),由手机端 demux。
+- **解码**:渲染进程使用 WebCodecs `VideoDecoder` 解码,再画到 canvas 上。手机遥控时本机对该设备不解码。
 - **设备墙策略**:参考 [QtScrcpy](https://github.com/barry-ran/QtScrcpy) 的 `DeviceTile`、`DeviceGridWidget` 和群控实现。
 - **性能**:在 Apple Silicon、Electron 35 上用合成流回放 100 路解码器,每路都能跟上 15 fps 的输入,没有出现卡顿帧。真机码流更复杂,实际占用可以用 `SCRCTL_BENCH=20,50,100 npm start` 对照测试。
 

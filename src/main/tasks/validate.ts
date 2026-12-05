@@ -1,6 +1,6 @@
 import { tr } from '../../shared/i18n.ts'
 import { validateSchedule } from '../../shared/schedule.ts'
-import type { TaskDeviceArgs, TaskInput, TaskSchedule, TaskTarget } from '../../shared/types'
+import type { TaskDef, TaskDeviceArgs, TaskInput, TaskSchedule, TaskTarget } from '../../shared/types'
 
 const PROJECT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/
 export const MAX_ARGS_BYTES = 16 * 1024
@@ -91,7 +91,39 @@ export function validateTaskInput(input: TaskInput): string | null {
     return tr('taskCheck.badTimeout')
   }
   if (!Number.isInteger(input.retries) || input.retries < 0 || input.retries > 3) return tr('taskCheck.badRetries')
+  if (input.nextTaskId !== undefined && typeof input.nextTaskId !== 'string') return tr('taskCheck.badNextTask')
   return null
+}
+
+/**
+ * Ensures `nextTaskId` names an existing task (when set), is not self, and does not form a cycle
+ * through other tasks' next links. `currentId` is the task being saved (undefined for a new one).
+ */
+export function validateNextTaskId(
+  nextTaskId: string | undefined,
+  currentId: string | undefined,
+  tasks: TaskDef[]
+): string | null {
+  const next = typeof nextTaskId === 'string' ? nextTaskId.trim() : ''
+  if (!next) return null
+  if (currentId && next === currentId) return tr('taskCheck.nextTaskSelf')
+  const byId = new Map(tasks.map((t) => [t.id, t]))
+  if (!byId.has(next)) return tr('taskCheck.nextTaskMissing')
+  // walk from `next` as if current already pointed there
+  const seen = new Set<string>()
+  if (currentId) seen.add(currentId)
+  let cursor: string | undefined = next
+  while (cursor) {
+    if (seen.has(cursor)) return tr('taskCheck.nextTaskCycle')
+    seen.add(cursor)
+    cursor = byId.get(cursor)?.nextTaskId || undefined
+  }
+  return null
+}
+
+/** Empty string when unset. */
+export function cleanNextTaskId(nextTaskId: string | undefined): string {
+  return typeof nextTaskId === 'string' ? nextTaskId.trim() : ''
 }
 
 /** The overrides as they are stored: serials without any entry are dropped. */

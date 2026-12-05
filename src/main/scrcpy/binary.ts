@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { join } from 'node:path'
 
 /** Must match the scrcpy-server jar shipped in resources/. */
-export const SERVER_VERSION = '4.1'
+export const SERVER_VERSION = '4.2'
 
 export function serverFile(): string {
   return app.isPackaged

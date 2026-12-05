@@ -56,8 +56,8 @@ const main: typeof zhCN = {
     notProject: 'Not a project',
     pickFolder: 'Choose a folder',
     importInsideLibrary: 'Cannot import a folder inside the project library',
-    noScriptsToImport: 'No script files to import (js, json, yaml and txt are supported)',
-    noFilesToImport: 'No files to import (js, json, yaml and txt are supported, up to 512 KB each)',
+    noScriptsToImport: 'No files to import (js, json, yaml, txt, png, jpg, … are supported)',
+    noFilesToImport: 'No files to import (js, json, yaml, txt, png, jpg, … are supported, up to 512 KB each)',
     exportOutsideLibrary: 'Choose a folder outside the project library',
     tooManyNames: 'Too many name conflicts',
     outOfBounds: 'Path is out of bounds',
@@ -65,6 +65,7 @@ const main: typeof zhCN = {
     invalidPath: 'Invalid path',
     invalidName: 'Invalid name: {name}',
     extensionsOnly: 'Only js, json, yaml and txt files are supported',
+    imageOnly: 'Only png, jpg, jpeg, webp, gif and bmp images are supported',
     noWorkspace: 'No script library workspace is set yet',
     workspaceMissing: 'The workspace folder no longer exists, choose it again',
     notDirectory: 'The selected path is not a folder'
@@ -98,7 +99,11 @@ const main: typeof zhCN = {
     pickTarget: 'Choose the target devices',
     pickSchedule: 'Choose a schedule type',
     badTimeout: 'The timeout is invalid',
-    badRetries: 'The retry count must be between 0 and 3'
+    badRetries: 'The retry count must be between 0 and 3',
+    badNextTask: 'The next task is invalid',
+    nextTaskSelf: 'A task cannot chain to itself',
+    nextTaskMissing: 'The next task does not exist',
+    nextTaskCycle: 'Task chaining cannot form a cycle'
   },
   taskMgr: {
     notFound: 'The task does not exist',
@@ -119,7 +124,9 @@ const main: typeof zhCN = {
     deviceOffline: 'Device offline',
     noOnlineTargets: 'No target device is online, skipped this time',
     stateLine: '{state}: {result}',
-    copyName: '{name} (copy)'
+    copyName: '{name} (copy)',
+    chainNext: 'Succeeded, chaining to "{name}"',
+    chainDepthLimit: 'Task chain reached the limit of {max} hops and stopped'
   },
   runner: {
     unavailable: 'The script engine is not connected yet, so scripts cannot run on devices. You can still create and save tasks.',

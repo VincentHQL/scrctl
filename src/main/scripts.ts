@@ -7,11 +7,34 @@ import type { ScriptImportResult, ScriptNode, ScriptProject } from '../shared/ty
 
 /** Text files the editor is allowed to create and save. */
 export const SCRIPT_EXTENSIONS = new Set(['.js', '.json', '.yaml', '.yml', '.txt'])
+/** Image templates the studio can list, open as preview, and keep on import/export. */
+export const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'])
 export const MAX_SCRIPT_BYTES = 512 * 1024
 export const MAX_IMPORT_FILES = 500
 const MAX_DEPTH = 8
 const IGNORED_DIRS = new Set(['node_modules'])
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/
+
+const IMAGE_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.bmp': 'image/bmp'
+}
+
+export function isImagePath(path: string): boolean {
+  return IMAGE_EXTENSIONS.has(extname(path).toLowerCase())
+}
+
+export function isScriptPath(path: string): boolean {
+  return SCRIPT_EXTENSIONS.has(extname(path).toLowerCase())
+}
+
+function isOpenablePath(path: string): boolean {
+  return isScriptPath(path) || isImagePath(path)
+}
 
 export class ScriptLibrary {
   private root: string | null
@@ -81,7 +104,7 @@ export class ScriptLibrary {
   }
 
   async readFile(project: string, file: string): Promise<string> {
-    const target = this.resolveFile(project, file)
+    const target = this.resolveFile(project, file, 'script')
     await this.assertContained(target)
     const info = await stat(target)
     if (!info.isFile()) throw new Error(tr('script.notFile'))
@@ -89,9 +112,23 @@ export class ScriptLibrary {
     return readFile(target, 'utf8')
   }
 
+  /**
+   * Reads an image as a `data:` URL for the studio preview. Text scripts stay on `readFile`.
+   */
+  async readImage(project: string, file: string): Promise<string> {
+    const target = this.resolveFile(project, file, 'image')
+    await this.assertContained(target)
+    const info = await stat(target)
+    if (!info.isFile()) throw new Error(tr('script.notFile'))
+    if (info.size > MAX_SCRIPT_BYTES) throw new Error(tr('script.tooLarge'))
+    const mime = IMAGE_MIME[extname(target).toLowerCase()] ?? 'application/octet-stream'
+    const bytes = await readFile(target)
+    return `data:${mime};base64,${bytes.toString('base64')}`
+  }
+
   async writeFile(project: string, file: string, content: string): Promise<void> {
     assertSize(content)
-    const target = this.resolveFile(project, file)
+    const target = this.resolveFile(project, file, 'script')
     await this.assertContained(target)
     const info = await stat(target)
     if (!info.isFile()) throw new Error(tr('script.notFile'))
@@ -99,7 +136,7 @@ export class ScriptLibrary {
   }
 
   async createFile(project: string, file: string): Promise<void> {
-    const target = this.resolveFile(project, file)
+    const target = this.resolveFile(project, file, 'script')
     await this.assertContained(dirname(target))
     await mkdir(dirname(target), { recursive: true })
     try {
@@ -146,7 +183,7 @@ export class ScriptLibrary {
     const source = this.resolveInside(project, from, false)
     await this.assertContained(source)
     const info = await stat(source)
-    const target = this.resolveInside(project, to, info.isFile())
+    const target = this.resolveInside(project, to, info.isFile() ? 'any' : false)
     await this.assertContained(dirname(target))
     if (target === source) return
     try {
@@ -201,7 +238,7 @@ export class ScriptLibrary {
   }
 
   /**
-   * Imports a folder from disk as a new project. Only script files the editor can open are copied;
+   * Imports a folder from disk as a new project. Script and image files the studio can open are copied;
    * hidden entries, symlinks, oversized files and `node_modules` are left behind.
    */
   async importProject(sourceDir: string): Promise<ScriptImportResult> {
@@ -230,7 +267,7 @@ export class ScriptLibrary {
     return { name, imported: result.copied, skipped: result.skipped }
   }
 
-  /** Copies loose script files into the root of an existing project; clashing names get a numeric suffix. */
+  /** Copies loose script/image files into the root of an existing project; clashing names get a numeric suffix. */
   async importFiles(project: string, files: string[]): Promise<ScriptImportResult> {
     const dir = this.resolveProject(project)
     await this.assertContained(dir)
@@ -243,7 +280,7 @@ export class ScriptLibrary {
       try {
         const fileInfo = await stat(file)
         if (!fileInfo.isFile() || fileInfo.size > MAX_SCRIPT_BYTES) throw new Error('skip')
-        assertFileName(name)
+        assertFileName(name, 'any')
         const finalName = await this.freeName(dir, name)
         await copyFile(file, join(dir, finalName), constants.COPYFILE_EXCL)
         imported++
@@ -318,7 +355,7 @@ export class ScriptLibrary {
         else await this.copyTree(from, to, depth + 1, stats)
         continue
       }
-      const supported = entry.isFile() && valid && SCRIPT_EXTENSIONS.has(extname(entry.name).toLowerCase())
+      const supported = entry.isFile() && valid && isOpenablePath(entry.name)
       if (!supported || stats.copied >= MAX_IMPORT_FILES || (await stat(from)).size > MAX_SCRIPT_BYTES) {
         stats.skipped++
         continue
@@ -355,7 +392,7 @@ export class ScriptLibrary {
           kind: 'folder',
           children: await this.readDir(join(dir, entry.name), path, depth + 1)
         })
-      } else if (entry.isFile() && SCRIPT_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
+      } else if (entry.isFile() && isOpenablePath(entry.name)) {
         nodes.push({ name: entry.name, path, kind: 'file' })
       }
     }
@@ -370,13 +407,13 @@ export class ScriptLibrary {
     return this.contained(resolve(this.requireRoot(), name))
   }
 
-  private resolveFile(project: string, file: string): string {
-    return this.resolveInside(project, file, true)
+  private resolveFile(project: string, file: string, kind: 'script' | 'image' | 'any'): string {
+    return this.resolveInside(project, file, kind)
   }
 
-  private resolveInside(project: string, rel: string, requireExtension: boolean): string {
+  private resolveInside(project: string, rel: string, fileKind: false | 'script' | 'image' | 'any'): string {
     const parts = splitRelative(rel)
-    if (requireExtension) assertFileName(parts[parts.length - 1] ?? '')
+    if (fileKind) assertFileName(parts[parts.length - 1] ?? '', fileKind)
     return this.contained(resolve(this.resolveProject(project), ...parts))
   }
 
@@ -446,9 +483,13 @@ function assertName(name: string): void {
   if (!NAME_PATTERN.test(name)) throw new Error(tr('script.invalidName', { name }))
 }
 
-function assertFileName(name: string): void {
+function assertFileName(name: string, kind: 'script' | 'image' | 'any'): void {
   assertName(name)
-  if (!SCRIPT_EXTENSIONS.has(extname(name).toLowerCase())) throw new Error(tr('script.extensionsOnly'))
+  const ext = extname(name).toLowerCase()
+  if (kind === 'script' && SCRIPT_EXTENSIONS.has(ext)) return
+  if (kind === 'image' && IMAGE_EXTENSIONS.has(ext)) return
+  if (kind === 'any' && (SCRIPT_EXTENSIONS.has(ext) || IMAGE_EXTENSIONS.has(ext))) return
+  throw new Error(tr(kind === 'image' ? 'script.imageOnly' : 'script.extensionsOnly'))
 }
 
 function assertSize(content: string): void {

@@ -17,6 +17,8 @@ export const useUiStore = defineStore('ui', () => {
   const message = ref<{ text: string; kind: MessageKind } | null>(null)
   const prompt = ref<(PromptRequest & { resolve: (value: string | null) => void }) | null>(null)
   const infoSerial = ref<string | null>(null)
+  /** device whose companion QR invite dialog is open */
+  const companionSerial = ref<string | null>(null)
   /** device whose stream parameters are being edited */
   const streamSerial = ref<string | null>(null)
   const addDeviceOpen = ref(false)
@@ -51,5 +53,18 @@ export const useUiStore = defineStore('ui', () => {
     current?.resolve(value)
   }
 
-  return { message, prompt, infoSerial, streamSerial, addDeviceOpen, settingsOpen, settingsTab, notify, ask, confirm, answer }
+  return {
+    message,
+    prompt,
+    infoSerial,
+    companionSerial,
+    streamSerial,
+    addDeviceOpen,
+    settingsOpen,
+    settingsTab,
+    notify,
+    ask,
+    confirm,
+    answer
+  }
 })

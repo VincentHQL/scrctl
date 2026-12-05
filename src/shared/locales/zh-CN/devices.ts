@@ -19,6 +19,9 @@ export default {
     removedFromGroup: '设备 {n} 已移出分组',
     cannotRemoveOnline: '在线设备无法移除,请先断开连接',
     connecting: '正在连接画面…',
+    companionControlled: '正在被手机遥控',
+    companionReclaim: '强制抢回',
+    companionReclaiming: '正在抢回…',
     unauthorized: '未授权',
     commError: '通讯异常',
     offlineStandby: '设备离线',
@@ -32,6 +35,16 @@ export default {
     infoId: '设备 ID',
     infoSerial: '序列号',
     infoTitle: '设备详情'
+  },
+  companion: {
+    title: '手机遥控',
+    hint: '用 scrctl-android 扫描下方二维码。手机与本机需在同一局域网；连接后将转发未解码画面并接收触控。',
+    loading: '正在生成二维码…',
+    qrAlt: '手机遥控邀请二维码',
+    expiresIn: '{n} 秒后过期',
+    expired: '已过期，请刷新',
+    refresh: '刷新二维码',
+    payload: '邀请内容'
   },
   popout: {
     disconnected: '连接已断开',

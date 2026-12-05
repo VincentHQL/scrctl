@@ -227,7 +227,7 @@ const pillBase = 'flex items-center gap-1 rounded-md px-2.5 py-1.5 text-slate-40
 
     <div class="flex min-h-0 shrink-0 flex-col" :style="{ height: tasks.layout.log + 'px' }">
       <SplitHandle direction="y" @drag="resizeLog" @reset="tasks.resetLayout('log')" />
-      <LogPanel class="min-h-0 flex-1" :task-id="task.id" :serial="focusSerial" @clear-focus="focusSerial = null" />
+      <LogPanel class="min-h-0 flex-1" :task-id="task.id" :serial="focusSerial" @focus="focusSerial = $event" />
     </div>
   </div>
 </template>

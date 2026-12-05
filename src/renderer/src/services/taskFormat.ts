@@ -44,7 +44,12 @@ export const RUN_STATE: Record<TaskRunState, RunStateStyle> = {
 export const runStateText = (state: TaskRunState): string => tr(`tasks.runState.${state}`)
 
 export const triggerText = (trigger: TaskTrigger): string => tr(`tasks.trigger.${trigger}`)
-export const TRIGGER_ICON: Record<TaskTrigger, string> = { manual: 'touch_app', schedule: 'schedule', retry: 'replay' }
+export const TRIGGER_ICON: Record<TaskTrigger, string> = {
+  manual: 'touch_app',
+  schedule: 'schedule',
+  retry: 'replay',
+  chain: 'subdirectory_arrow_right'
+}
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 

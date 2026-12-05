@@ -23,9 +23,11 @@ const scripts = useScriptsStore()
       </button>
     </div>
     <div class="flex shrink-0 items-center gap-4">
-      <span>{{ t('studio.status.position', { line: scripts.cursor.line, col: scripts.cursor.col }) }}</span>
-      <span class="hidden xl:inline">{{ t('studio.status.spaces', { n: 2 }) }}</span>
-      <span class="hidden xl:inline">UTF-8</span>
+      <template v-if="scripts.activeTab?.kind !== 'image'">
+        <span>{{ t('studio.status.position', { line: scripts.cursor.line, col: scripts.cursor.col }) }}</span>
+        <span class="hidden xl:inline">{{ t('studio.status.spaces', { n: 2 }) }}</span>
+        <span class="hidden xl:inline">UTF-8</span>
+      </template>
       <span>{{ scripts.activeTab ? languageOf(scripts.activeTab.path) : t('studio.plainText') }}</span>
     </div>
   </footer>

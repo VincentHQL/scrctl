@@ -20,7 +20,8 @@ export default {
     trigger: {
       manual: '手动',
       schedule: '定时',
-      retry: '重试'
+      retry: '重试',
+      chain: '接力'
     },
     store: {
       started: '已在 {n} 台设备上启动{skipped}',
@@ -46,7 +47,8 @@ export default {
       scheduleOff: '定时已关闭',
       noMatch: '没有符合条件的任务',
       none: '还没有任务',
-      concurrency: '同时最多运行 {n} 台,超出的设备显示「排队中」,不是卡住。'
+      concurrency: '同时最多运行 {n} 台,超出的设备显示「排队中」,不是卡住。',
+      chainTo: '接力 → {name}'
     },
     detail: {
       tabRuns: '设备运行',
@@ -107,6 +109,7 @@ export default {
     log: {
       title: '日志',
       allDevices: '全部设备',
+      deviceFilter: '按设备过滤日志',
       viewAll: '查看全部设备',
       levelAll: '全部',
       levelWarn: '警告',
@@ -127,6 +130,11 @@ export default {
       timeoutSeconds: '{n} 秒',
       retries: '失败后重试',
       retriesMax: '最多 {n} 次',
+      nextTask: '成功后启动',
+      nextTaskNone: '无',
+      chainedFrom: '会被接力',
+      chainedFromNone: '无其它任务接力到此',
+      chainedFromList: '{names}',
       target: '目标设备',
       targetSummary: '{name} · {n} 台({online} 台在线)',
       schedule: '调度方式',
@@ -230,6 +238,9 @@ export default {
       retries: '失败后自动重试',
       noRetry: '不重试',
       retryTimes: '重试 {n} 次',
+      nextTask: '成功后启动下一任务',
+      nextTaskNone: '不接力',
+      nextTaskHint: '该设备上本任务成功结束后,自动在同一台设备上启动所选任务。失败或手动停止不会接力。',
       policy1: '一台设备同时只能跑一个脚本引擎',
       policy2: '定时触发时跳过离线设备',
       policy3: '运行中设备掉线会直接标记失败',

@@ -40,6 +40,7 @@ interface Draft {
   time: string
   timeout: number
   retries: number
+  nextTaskId: string
 }
 
 function tomorrowAt10(): string {
@@ -67,7 +68,8 @@ function initialDraft(): Draft {
     every: 60,
     time: '09:00',
     timeout: 1800,
-    retries: 0
+    retries: 0,
+    nextTaskId: ''
   }
   if (!existing) return base
   const s = existing.schedule
@@ -87,7 +89,8 @@ function initialDraft(): Draft {
     every: s.everyMinutes ?? base.every,
     time: s.time ?? base.time,
     timeout: existing.timeoutSeconds,
-    retries: existing.retries
+    retries: existing.retries,
+    nextTaskId: existing.nextTaskId
   }
 }
 
@@ -360,6 +363,10 @@ const previewNote = computed(() =>
 
 /* ---- saving ---- */
 
+const nextTaskOptions = computed(() =>
+  tasks.tasks.filter((task) => task.id !== props.taskId).map((task) => ({ id: task.id, name: task.name }))
+)
+
 function toInput(): TaskInput {
   return {
     id: props.taskId ?? undefined,
@@ -371,7 +378,8 @@ function toInput(): TaskInput {
     target: draft.targetKind === 'group' ? { kind: 'group', groupId: draft.groupId } : { kind: 'devices', serials: [...draft.serials] },
     schedule: scheduleOf(),
     timeoutSeconds: draft.timeout,
-    retries: draft.retries
+    retries: draft.retries,
+    nextTaskId: draft.nextTaskId
   }
 }
 
@@ -732,6 +740,14 @@ const stepBadge = 'flex h-4 w-4 items-center justify-center rounded-full bg-prim
             </select>
           </label>
         </div>
+        <label class="block">
+          <span class="mb-1 block text-xs text-slate-400">{{ t('tasks.editor.nextTask') }}</span>
+          <select v-model="draft.nextTaskId" :class="inputClass">
+            <option value="">{{ t('tasks.editor.nextTaskNone') }}</option>
+            <option v-for="opt in nextTaskOptions" :key="opt.id" :value="opt.id">{{ opt.name }}</option>
+          </select>
+          <p class="mt-1 text-[11px] leading-relaxed text-slate-500">{{ t('tasks.editor.nextTaskHint') }}</p>
+        </label>
         <ul class="list-disc space-y-1 rounded-lg border border-white/5 bg-white/[0.03] py-3 pr-3 pl-7 text-[11px] leading-relaxed text-slate-500">
           <li>{{ t('tasks.editor.policy1') }}</li>
           <li>{{ t('tasks.editor.policy2') }}</li>

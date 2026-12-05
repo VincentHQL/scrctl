@@ -12,6 +12,9 @@ export default {
   studio: {
     openFromLeft: '从左侧打开一个文件',
     plainText: '纯文本',
+    imagePreview: '图片',
+    imageSize: '{w} × {h}',
+    imageHint: '模板图片只读预览',
     noFileOpen: '未打开文件',
     closeUnsavedTitle: '关闭未保存的文件',
     closeUnsavedMessage: '{name} 有未保存的修改,关闭后会丢失。',

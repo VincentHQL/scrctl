@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { listAppsMessage, startAppMessage } from '../src/main/scrcpy/control.ts'
+import { getTimeMessage, listAppsMessage, startAppMessage } from '../src/main/scrcpy/control.ts'
 import { DeviceMessageParser, type DeviceMessage } from '../src/main/scrcpy/deviceMessages.ts'
 
 /** the bytes DeviceMessageWriter.java writes, built the same way */
@@ -175,4 +175,20 @@ test('START_APP is type 16 with a length prefixed package name', () => {
   const msg = startAppMessage('com.android.settings')
   assert.deepEqual([...msg.subarray(0, 2)], [16, 'com.android.settings'.length])
   assert.equal(msg.subarray(2).toString(), 'com.android.settings')
+})
+
+test('GET_TIME is type 24 with a u64 client send timestamp', () => {
+  const msg = getTimeMessage(0x1122334455667788n)
+  assert.equal(msg[0], 24)
+  assert.equal(msg.readBigUInt64BE(1), 0x1122334455667788n)
+})
+
+test('TIME device message carries echoed client time and device time', () => {
+  const { parser, messages } = collect()
+  const buf = Buffer.alloc(17)
+  buf.writeUInt8(6, 0)
+  buf.writeBigUInt64BE(1000n, 1)
+  buf.writeBigUInt64BE(9000n, 9)
+  parser.push(buf)
+  assert.deepEqual(messages, [{ type: 'time', clientSendUs: 1000n, deviceTimeUs: 9000n }])
 })

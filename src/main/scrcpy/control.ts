@@ -7,6 +7,7 @@ const TYPE_SET_DISPLAY_POWER = 10
 const TYPE_START_APP = 16
 const TYPE_RESET_VIDEO = 17
 const TYPE_LIST_APPS = 23 // scrctl extension, see Controller.listApps in the scrcpy server
+const TYPE_GET_TIME = 24 // scrctl extension: clock sync for end-to-end latency
 
 export const KEYCODES = {
   home: 3,
@@ -66,19 +67,25 @@ export function touchMessage(
   x: number,
   y: number,
   screenWidth: number,
-  screenHeight: number
+  screenHeight: number,
+  pointerId: number = -1
 ): Buffer {
   const buf = Buffer.alloc(32)
   buf.writeUInt8(TYPE_INJECT_TOUCH, 0)
   buf.writeUInt8(action === 'down' ? ACTION_DOWN : action === 'up' ? ACTION_UP : ACTION_MOVE, 1)
-  buf.writeBigUInt64BE(POINTER_ID_MOUSE, 2)
+  const id = pointerId === -1 ? POINTER_ID_MOUSE : BigInt(pointerId)
+  const isMouse = id === POINTER_ID_MOUSE
+  buf.writeBigUInt64BE(id, 2)
   buf.writeInt32BE(Math.round(x), 10)
   buf.writeInt32BE(Math.round(y), 14)
   buf.writeUInt16BE(screenWidth, 18)
   buf.writeUInt16BE(screenHeight, 20)
   buf.writeUInt16BE(action === 'up' ? 0 : 0xffff, 22) // pressure, u16 fixed point
-  buf.writeInt32BE(action === 'move' ? 0 : BUTTON_PRIMARY, 24) // action button
-  buf.writeInt32BE(action === 'up' ? 0 : BUTTON_PRIMARY, 28) // pressed buttons
+  // Mouse keeps primary button; finger/touchscreen uses buttons=0.
+  const button = isMouse && action !== 'move' ? BUTTON_PRIMARY : 0
+  const buttons = isMouse && action !== 'up' ? BUTTON_PRIMARY : 0
+  buf.writeInt32BE(button, 24) // action button
+  buf.writeInt32BE(buttons, 28) // pressed buttons
   return buf
 }
 
@@ -120,5 +127,13 @@ export function listAppsMessage(req: ListAppsRequest): Buffer {
   buf.writeUInt16BE(req.limit, 8)
   buf.writeUInt8(query.length, 10)
   query.copy(buf, 11)
+  return buf
+}
+
+/** Ask the device for its monotonic time (µs); {@code clientSendUs} is echoed in the TIME reply. */
+export function getTimeMessage(clientSendUs: bigint): Buffer {
+  const buf = Buffer.alloc(9)
+  buf.writeUInt8(TYPE_GET_TIME, 0)
+  buf.writeBigUInt64BE(clientSendUs, 1)
   return buf
 }

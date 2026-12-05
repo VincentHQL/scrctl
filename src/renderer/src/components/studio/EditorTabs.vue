@@ -8,6 +8,7 @@ const scripts = useScriptsStore()
 const ui = useUiStore()
 
 function icon(path: string): string {
+  if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(path)) return 'image'
   if (path.endsWith('.js')) return 'javascript'
   if (path.endsWith('.json')) return 'data_object'
   if (path.endsWith('.yaml') || path.endsWith('.yml')) return 'tune'

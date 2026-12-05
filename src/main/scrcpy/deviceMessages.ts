@@ -9,8 +9,10 @@
  *                   u8 system, u8 length + package, u16 length + label
  *   4 app icon      i32 request, u8 length + package, u32 length, png
  *   5 app icon end  i32 request
+ *   6 time          u64 clientSendUs, u64 deviceTimeUs
  *
  * Types 3 to 5 are the scrctl extension that answers the LIST_APPS control message.
+ * Type 6 answers GET_TIME for end-to-end latency clock sync.
  */
 
 export interface AppEntry {
@@ -26,6 +28,7 @@ export type DeviceMessage =
   | { type: 'appList'; requestId: number; total: number; offset: number; apps: AppEntry[] }
   | { type: 'appIcon'; requestId: number; packageName: string; png: Buffer }
   | { type: 'appIconEnd'; requestId: number }
+  | { type: 'time'; clientSendUs: bigint; deviceTimeUs: bigint }
 
 /** A single message is never bigger than this (the device caps clipboard text at 256 KiB, a PNG icon is a few KiB). */
 export const MAX_DEVICE_MESSAGE = 4 * 1024 * 1024
@@ -114,6 +117,8 @@ function parseOne(cur: Cursor): DeviceMessage {
     }
     case 5:
       return { type: 'appIconEnd', requestId: cur.i32() }
+    case 6:
+      return { type: 'time', clientSendUs: cur.u64(), deviceTimeUs: cur.u64() }
     default:
       throw new Corrupt(`unknown device message type ${type}`)
   }

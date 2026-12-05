@@ -170,7 +170,7 @@ test('rejects paths that leave the library', async () => {
   })
 })
 
-test('imports a folder as a project, keeping only usable script files', async () => {
+test('imports a folder as a project, keeping script and image files', async () => {
   await withLibrary(async (_root, lib) => {
     const source = await mkdtemp(join(tmpdir(), 'my project '))
     try {
@@ -185,9 +185,10 @@ test('imports a folder as a project, keeping only usable script files', async ()
 
       const first = await lib.importProject(source)
       assert.match(first.name, /^[A-Za-z0-9][A-Za-z0-9._-]*$/)
-      assert.equal(first.imported, 1)
-      assert.equal(first.skipped, 2)
+      assert.equal(first.imported, 2)
+      assert.equal(first.skipped, 1)
       assert.equal(await lib.readFile(first.name, 'src/main.js'), 'run()\n')
+      assert.match(await lib.readImage(first.name, 'logo.png'), /^data:image\/png;base64,/)
       await lib.readFile(first.name, 'project.json')
       await assert.rejects(() => lib.readFile(first.name, 'node_modules/dep.js'))
 
@@ -199,11 +200,11 @@ test('imports a folder as a project, keeping only usable script files', async ()
   })
 })
 
-test('refuses to import a folder without scripts or one inside the library', async () => {
+test('refuses to import a folder without openable files or one inside the library', async () => {
   await withLibrary(async (root, lib) => {
     const empty = await mkdtemp(join(tmpdir(), 'scrctl-empty-'))
     try {
-      await writeFile(join(empty, 'photo.png'), 'x')
+      await writeFile(join(empty, 'notes.exe'), 'x')
       await assert.rejects(() => lib.importProject(empty), /没有可导入/)
       assert.equal((await lib.listProjects()).some((project) => project.name.startsWith('scrctl-empty')), false)
     } finally {
@@ -222,16 +223,38 @@ test('imports loose files into a project and avoids name clashes', async () => {
     try {
       await writeFile(join(dir, 'util.js'), 'a')
       await writeFile(join(dir, 'pic.png'), 'x')
-      const a = await lib.importFiles('SCR-TEST-004', [join(dir, 'util.js'), join(dir, 'pic.png')])
-      assert.deepEqual([a.imported, a.skipped], [1, 1])
+      await writeFile(join(dir, 'notes.exe'), 'x')
+      const a = await lib.importFiles('SCR-TEST-004', [join(dir, 'util.js'), join(dir, 'pic.png'), join(dir, 'notes.exe')])
+      assert.deepEqual([a.imported, a.skipped], [2, 1])
       const b = await lib.importFiles('SCR-TEST-004', [join(dir, 'util.js')])
       assert.equal(b.imported, 1)
       assert.equal(await lib.readFile('SCR-TEST-004', 'util.js'), 'a')
       assert.equal(await lib.readFile('SCR-TEST-004', 'util-2.js'), 'a')
-      await assert.rejects(() => lib.importFiles('SCR-TEST-004', [join(dir, 'pic.png')]), /没有可导入/)
+      assert.match(await lib.readImage('SCR-TEST-004', 'pic.png'), /^data:image\/png;base64,/)
+      await assert.rejects(() => lib.importFiles('SCR-TEST-004', [join(dir, 'notes.exe')]), /没有可导入/)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+})
+
+test('lists and previews image templates in a project', async () => {
+  await withLibrary(async (root, lib) => {
+    await lib.createProject('SCR-IMG')
+    await mkdir(join(root, 'SCR-IMG', 'templates'), { recursive: true })
+    // minimal 1x1 PNG
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    )
+    await writeFile(join(root, 'SCR-IMG', 'templates', 'btn.png'), png)
+    const tree = await lib.readTree('SCR-IMG')
+    const templates = tree.find((node) => node.path === 'templates')
+    assert.ok(templates?.children?.some((node) => node.path === 'templates/btn.png'))
+    const dataUrl = await lib.readImage('SCR-IMG', 'templates/btn.png')
+    assert.match(dataUrl, /^data:image\/png;base64,/)
+    await assert.rejects(() => lib.readFile('SCR-IMG', 'templates/btn.png'), /只支持/)
+    await assert.rejects(() => lib.readImage('SCR-IMG', 'project.json'), /只支持/)
   })
 })
 

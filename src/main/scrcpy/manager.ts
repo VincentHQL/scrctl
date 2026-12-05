@@ -14,7 +14,7 @@ import {
   type StreamProfile
 } from '../../shared/types'
 import { TaskQueue } from '../queue'
-import { StreamSession } from './session'
+import { StreamSession, type RelaySockets } from './session'
 import type { DeviceMessage } from './deviceMessages'
 import { mockAppPage, mockIcon } from './mockApps'
 
@@ -30,13 +30,16 @@ interface AppRequest {
 
 interface Entry {
   session: StreamSession
-  owner: WebContents
+  owner: WebContents | null
 }
 
 /**
  * Owns every scrcpy session. A session belongs to the window that asked for it and its packets
  * are only sent to that window. Session starts go through a queue so that connecting many
  * devices at once does not flood adb (QtScrcpy: kMaxConcurrentStarts).
+ *
+ * Phone companion takes an exclusive relay session (raw socket pipe); Desktop stops decoding
+ * that device while the relay is active.
  */
 export class StreamManager {
   private readonly entries = new Map<string, Entry>()
@@ -49,9 +52,15 @@ export class StreamManager {
   /** per window and device: the newest request for a page of apps; answers to older ones are dropped */
   private readonly appRequests = new Map<string, AppRequest>()
   private nextAppRequestId = 1
+  /** serials currently reserved for phone scrcpy relay */
+  private readonly relaySerials = new Set<string>()
 
   private key(owner: WebContents, serial: string, profile: StreamProfile): string {
     return `${owner.id}|${serial}|${profile}`
+  }
+
+  private relayKey(serial: string): string {
+    return `relay|${serial}|full`
   }
 
   private emit(owner: WebContents, event: StreamEvent): void {
@@ -62,6 +71,21 @@ export class StreamManager {
     const key = this.key(owner, serial, profile)
     if (this.entries.has(key)) return
 
+    const relayActive = this.relaySerials.has(serial) || this.entries.has(this.relayKey(serial))
+    if (relayActive) {
+      // Phone companion owns the device exclusively — Desktop must not reclaim until the phone hangs up.
+      this.emit(owner, { type: 'stopped', serial, profile, reason: 'companion relay' })
+      if (profile !== 'wall') {
+        this.emit(owner, {
+          type: 'error',
+          serial,
+          profile,
+          message: 'device is being controlled by phone companion'
+        })
+      }
+      return
+    }
+
     const session = new StreamSession(
       serial,
       profile,
@@ -71,8 +95,15 @@ export class StreamManager {
           const packet: StreamPacket = { serial, profile, kind, pts, data }
           owner.send(IPC.streamPacket, packet)
         },
-        onStarted: (name) => this.emit(owner, { type: 'started', serial, profile, name }),
-        onSession: (width, height) => this.emit(owner, { type: 'session', serial, profile, width, height }),
+        onStarted: (name) => {
+          this.emit(owner, { type: 'started', serial, profile, name })
+        },
+        onSession: (width, height) => {
+          this.emit(owner, { type: 'session', serial, profile, width, height })
+        },
+        onClockOffset: (offsetUs) => {
+          this.emit(owner, { type: 'clock', serial, profile, offsetUs })
+        },
         onDeviceMessage: (message) => this.onDeviceMessage(owner, serial, message),
         onStopped: (reason) => {
           if (profile === 'full') this.dropAppRequest(owner, serial)
@@ -82,6 +113,7 @@ export class StreamManager {
             this.closedOut += session.bytesOut
             this.entries.delete(key)
           }
+          if (!owner.isDestroyed()) owner.off('destroyed', onOwnerDestroyed)
           // the window asked for the stop itself: it may already have opened a new stream under the same key
           if (!this.closedByOwner.has(session)) this.emit(owner, { type: 'stopped', serial, profile, reason })
         }
@@ -90,7 +122,8 @@ export class StreamManager {
     )
     this.entries.set(key, { session, owner })
 
-    owner.once('destroyed', () => session.stop())
+    const onOwnerDestroyed = (): void => session.stop()
+    owner.once('destroyed', onOwnerDestroyed)
 
     void this.startQueue.add(async () => {
       if (session.isStopped) return
@@ -98,10 +131,84 @@ export class StreamManager {
         await session.start()
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        if (message !== 'stopped' && !session.isStopped) this.emit(owner, { type: 'error', serial, profile, message })
+        if (message !== 'stopped' && !session.isStopped) {
+          this.emit(owner, { type: 'error', serial, profile, message })
+        }
         session.stop(message)
       }
     })
+  }
+
+  /**
+   * Stop Desktop streams for this serial and start a clean relay session.
+   * Returns raw device sockets for the companion pipe.
+   */
+  async acquireRelay(serial: string): Promise<RelaySockets> {
+    if (this.relaySerials.has(serial)) throw new Error('relay already active')
+    this.relaySerials.add(serial)
+    this.stopSessionsForSerial(serial, 'companion relay')
+
+    const key = this.relayKey(serial)
+    const profile: StreamProfile = 'full'
+    const session = new StreamSession(
+      serial,
+      profile,
+      {
+        onPacket: () => {},
+        onStarted: () => {},
+        onSession: () => {},
+        onStopped: (reason) => {
+          const entry = this.entries.get(key)
+          if (entry?.session === session) {
+            this.closedIn += session.bytesIn
+            this.closedOut += session.bytesOut
+            this.entries.delete(key)
+          }
+          this.relaySerials.delete(serial)
+          if (reason) console.log(`[relay ${serial}] stopped: ${reason}`)
+        }
+      },
+      { mode: 'relay' }
+    )
+    this.entries.set(key, { session, owner: null })
+
+    try {
+      await this.startQueue.add(async () => {
+        if (session.isStopped) throw new Error('stopped')
+        await session.start()
+      })
+      if (session.isStopped) throw new Error('stopped')
+      return session.takeRelaySockets()
+    } catch (error) {
+      this.relaySerials.delete(serial)
+      this.closedByOwner.add(session)
+      session.stop(error instanceof Error ? error.message : String(error))
+      throw error
+    }
+  }
+
+  /** Tear down the exclusive phone relay for a serial (if any). */
+  releaseRelay(serial: string): void {
+    this.relaySerials.delete(serial)
+    const key = this.relayKey(serial)
+    const entry = this.entries.get(key)
+    if (!entry) return
+    // Drop the entry immediately so companion reconnect does not see a stale hasRelay().
+    this.entries.delete(key)
+    this.closedByOwner.add(entry.session)
+    entry.session.stop('relay released')
+  }
+
+  hasRelay(serial: string): boolean {
+    return this.relaySerials.has(serial) || this.entries.has(this.relayKey(serial))
+  }
+
+  private stopSessionsForSerial(serial: string, reason: string): void {
+    for (const [, entry] of [...this.entries]) {
+      if (entry.session.serial !== serial) continue
+      // Emit stopped to Desktop owners so the wall clears the tile decode.
+      entry.session.stop(reason)
+    }
   }
 
   stop(owner: WebContents, serial: string, profile: StreamProfile): void {
@@ -267,5 +374,6 @@ export class StreamManager {
 
   stopAll(): void {
     for (const { session } of [...this.entries.values()]) session.stop()
+    this.relaySerials.clear()
   }
 }

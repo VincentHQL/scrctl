@@ -21,7 +21,8 @@ const tasks: typeof zhCN = {
     trigger: {
       manual: 'Manual',
       schedule: 'Scheduled',
-      retry: 'Retry'
+      retry: 'Retry',
+      chain: 'Chain'
     },
     store: {
       started: 'Started on {n} device{skipped} | Started on {n} devices{skipped}',
@@ -47,7 +48,8 @@ const tasks: typeof zhCN = {
       scheduleOff: 'Schedule off',
       noMatch: 'No matching tasks',
       none: 'No tasks yet',
-      concurrency: 'Up to {n} device runs at once; the rest show "Queued", they are not stuck. | Up to {n} devices run at once; the rest show "Queued", they are not stuck.'
+      concurrency: 'Up to {n} device runs at once; the rest show "Queued", they are not stuck. | Up to {n} devices run at once; the rest show "Queued", they are not stuck.',
+      chainTo: 'Chain → {name}'
     },
     detail: {
       tabRuns: 'Device runs',
@@ -108,6 +110,7 @@ const tasks: typeof zhCN = {
     log: {
       title: 'Log',
       allDevices: 'All devices',
+      deviceFilter: 'Filter log by device',
       viewAll: 'View all devices',
       levelAll: 'All',
       levelWarn: 'Warnings',
@@ -128,6 +131,11 @@ const tasks: typeof zhCN = {
       timeoutSeconds: '{n} s',
       retries: 'Retry on failure',
       retriesMax: 'Up to {n} time | Up to {n} times',
+      nextTask: 'On success start',
+      nextTaskNone: 'None',
+      chainedFrom: 'Chained from',
+      chainedFromNone: 'No other task chains here',
+      chainedFromList: '{names}',
       target: 'Target devices',
       targetSummary: '{name} · {n} device ({online} online) | {name} · {n} devices ({online} online)',
       schedule: 'Schedule',
@@ -231,6 +239,9 @@ const tasks: typeof zhCN = {
       retries: 'Retry on failure',
       noRetry: 'No retry',
       retryTimes: 'Retry once | Retry {n} times',
+      nextTask: 'On success start next task',
+      nextTaskNone: 'No chain',
+      nextTaskHint: 'When this task succeeds on a device, the chosen task starts on the same device. Failures and manual stops do not chain.',
       policy1: 'A device runs one script engine at a time',
       policy2: 'Scheduled runs skip offline devices',
       policy3: 'A device that goes offline mid-run is marked as failed',

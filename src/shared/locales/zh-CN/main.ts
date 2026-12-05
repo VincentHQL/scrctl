@@ -55,8 +55,8 @@ export default {
     notProject: '不是工程',
     pickFolder: '请选择文件夹',
     importInsideLibrary: '不能导入工程库内的目录',
-    noScriptsToImport: '没有可导入的脚本文件(支持 js、json、yaml、txt)',
-    noFilesToImport: '没有可导入的文件(支持 js、json、yaml、txt,单个不超过 512 KB)',
+    noScriptsToImport: '没有可导入的文件(支持 js、json、yaml、txt、png、jpg 等)',
+    noFilesToImport: '没有可导入的文件(支持 js、json、yaml、txt、png、jpg 等,单个不超过 512 KB)',
     exportOutsideLibrary: '请选择工程库以外的目录',
     tooManyNames: '名称冲突过多',
     outOfBounds: '路径越界',
@@ -64,6 +64,7 @@ export default {
     invalidPath: '路径无效',
     invalidName: '名称无效: {name}',
     extensionsOnly: '只支持 js、json、yaml、txt 文件',
+    imageOnly: '只支持 png、jpg、jpeg、webp、gif、bmp 图片',
     noWorkspace: '还没有设置脚本库工作区',
     workspaceMissing: '工作区文件夹不存在,请重新选择',
     notDirectory: '所选路径不是文件夹'
@@ -97,7 +98,11 @@ export default {
     pickTarget: '请选择目标设备',
     pickSchedule: '请选择调度方式',
     badTimeout: '超时时间无效',
-    badRetries: '重试次数需要在 0 到 3 之间'
+    badRetries: '重试次数需要在 0 到 3 之间',
+    badNextTask: '下一任务无效',
+    nextTaskSelf: '不能把下一任务设为自己',
+    nextTaskMissing: '下一任务不存在',
+    nextTaskCycle: '任务接力不能形成环'
   },
   taskMgr: {
     notFound: '任务不存在',
@@ -118,7 +123,9 @@ export default {
     deviceOffline: '设备离线',
     noOnlineTargets: '没有在线的目标设备,本次已跳过',
     stateLine: '{state}:{result}',
-    copyName: '{name} (副本)'
+    copyName: '{name} (副本)',
+    chainNext: '成功,准备接力启动「{name}」',
+    chainDepthLimit: '任务接力已达上限({max} 跳),已停止继续'
   },
   runner: {
     unavailable: '脚本引擎尚未接入,暂时无法在设备上运行脚本。任务可以先创建和保存。',

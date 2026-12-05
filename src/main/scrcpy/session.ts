@@ -7,6 +7,7 @@ import { adbServer, openDeviceStream, runAdb, spawnAdb } from '../adb'
 import {
   KEYCODES,
   displayPowerMessage,
+  getTimeMessage,
   keycodeMessage,
   listAppsMessage,
   resetVideoMessage,
@@ -26,7 +27,27 @@ export interface SessionCallbacks {
   onStopped(reason?: string): void
   /** the control socket delivered a message (app pages and icons; clipboard messages are not used) */
   onDeviceMessage?(message: DeviceMessage): void
+  /** NTP-style offset: deviceTimeUs ≈ clientWallUs + offsetUs */
+  onClockOffset?(offsetUs: number): void
 }
+
+/** How often to refresh the device↔client clock offset for latency. */
+const CLOCK_PING_INTERVAL_MS = 1000
+
+/** Wall-clock microseconds (same domain as renderer Date.now()*1000). */
+function wallUs(): bigint {
+  return BigInt(Date.now()) * 1000n
+}
+
+/** Raw sockets for phone relay: Desktop does not demux; phone speaks scrcpy. */
+export interface RelaySockets {
+  video: net.Socket
+  control: net.Socket
+  /** Bytes already read from the video socket (includes dummy); write to the phone before piping. */
+  videoHead: Buffer
+}
+
+export type SessionMode = 'demux' | 'relay'
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -46,7 +67,8 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 /**
  * One scrcpy video (+control) connection to a device:
- * push server -> adb forward -> start server -> connect -> demux packets.
+ * push server -> adb forward -> start server -> connect -> demux packets
+ * (or relay mode: hand raw sockets to a phone companion).
  */
 export class StreamSession {
   readonly scid = randomInt(1, 0x7fffffff)
@@ -67,21 +89,13 @@ export class StreamSession {
   private serverLog = ''
   private video: net.Socket | null = null
   private control: net.Socket | null = null
+  private videoHead: Buffer | null = null
   private visible = true
   private lastKeyFrameRequest = 0
   private config: Buffer | null = null
-  private readonly demuxer = new Demuxer({
-    onStarted: (name) => this.cb.onStarted(name),
-    onSession: (width, height) => {
-      this.screenWidth = width
-      this.screenHeight = height
-      this.cb.onSession(width, height)
-    },
-    onPacket: (kind, pts, data) => {
-      if (kind === 'config') this.config = data
-      if (this.visible) this.cb.onPacket(kind, pts, data)
-    }
-  })
+  private readonly mode: SessionMode
+  private readonly demuxer: Demuxer | null
+  private clockTimer: ReturnType<typeof setInterval> | null = null
 
   readonly options: StreamOptions
 
@@ -89,9 +103,29 @@ export class StreamSession {
     readonly serial: string,
     readonly profile: StreamProfile,
     private readonly cb: SessionCallbacks,
-    options?: Partial<StreamOptions>
+    options?: Partial<StreamOptions> & { mode?: SessionMode }
   ) {
+    this.mode = options?.mode ?? 'demux'
     this.options = sanitizeStreamOptions(profile, options)
+    this.demuxer =
+      this.mode === 'demux'
+        ? new Demuxer({
+            onStarted: (name) => this.cb.onStarted(name),
+            onSession: (width, height) => {
+              this.screenWidth = width
+              this.screenHeight = height
+              this.cb.onSession(width, height)
+            },
+            onPacket: (kind, pts, data) => {
+              if (kind === 'config') this.config = data
+              if (this.visible) this.cb.onPacket(kind, pts, data)
+            }
+          })
+        : null
+  }
+
+  get isRelay(): boolean {
+    return this.mode === 'relay'
   }
 
   get isStopped(): boolean {
@@ -99,6 +133,7 @@ export class StreamSession {
   }
 
   get canControl(): boolean {
+    if (this.mode === 'relay') return false
     return !!this.control && !this.control.destroyed && this.screenWidth > 0
   }
 
@@ -132,14 +167,42 @@ export class StreamSession {
       throw error
     }
     this.started = true
-    if (this.options.screenOff) this.sendControl(displayPowerMessage(false))
+    if (this.mode === 'demux' && this.options.screenOff) this.sendControl(displayPowerMessage(false))
+    if (this.mode === 'demux' && this.profile === 'full') this.startClockSync()
     // the tunnel is not needed anymore once both sockets are connected
     if (this.localPort) void runAdb(['-s', this.serial, 'forward', '--remove', `tcp:${this.localPort}`])
+  }
+
+  /**
+   * Hand off raw sockets to the companion pipe. Only valid in relay mode after start().
+   * The session keeps the device server process; callers must destroy the sockets when done
+   * (or call stop()), which tears the session down.
+   */
+  takeRelaySockets(): RelaySockets {
+    if (this.mode !== 'relay' || !this.started || !this.video || !this.control || !this.videoHead) {
+      throw new Error('relay sockets unavailable')
+    }
+    const video = this.video
+    const control = this.control
+    const videoHead = this.videoHead
+    this.videoHead = null
+    video.removeAllListeners('data')
+    video.removeAllListeners('close')
+    video.removeAllListeners('error')
+    control.removeAllListeners('data')
+    control.removeAllListeners('close')
+    control.removeAllListeners('error')
+    video.on('error', () => video.destroy())
+    control.on('error', () => control.destroy())
+    video.on('close', () => this.stop('video closed'))
+    control.on('close', () => this.stop('control closed'))
+    return { video, control, videoHead }
   }
 
   stop(reason?: string): void {
     if (this.stopped) return
     this.stopped = true
+    this.stopClockSync()
     this.video?.destroy()
     this.control?.destroy()
     this.server?.kill()
@@ -178,7 +241,9 @@ export class StreamSession {
     const h = this.screenHeight
     switch (event.type) {
       case 'touch':
-        this.sendControl(touchMessage(event.action, event.x * w, event.y * h, w, h))
+        this.sendControl(
+          touchMessage(event.action, event.x * w, event.y * h, w, h, event.pointerId ?? -1)
+        )
         return true
       case 'key':
         this.sendControl(keycodeMessage('down', KEYCODES[event.key]))
@@ -267,10 +332,16 @@ export class StreamSession {
           return
         }
         this.video = socket
-        socket.on('data', (chunk: Buffer) => this.onVideoData(chunk))
         socket.on('close', () => this.stop('video closed'))
         socket.on('error', () => socket.destroy())
+        if (this.mode === 'relay') {
+          this.videoHead = first
+          this.bytesIn += first.length
+          return
+        }
+        socket.on('data', (chunk: Buffer) => this.onVideoData(chunk))
         this.onVideoData(first)
+        socket.resume()
         return
       } catch (error) {
         lastError = (error as Error).message
@@ -311,6 +382,8 @@ export class StreamSession {
       })
       socket.once('data', (first: Buffer) => {
         clearTimeout(timer)
+        // pause immediately so no packets are dropped before demux or relay pipe attaches
+        socket.pause()
         socket.removeAllListeners('error')
         socket.removeAllListeners('close')
         resolve({ socket, first })
@@ -327,9 +400,14 @@ export class StreamSession {
       return
     }
     socket.on('error', () => socket.destroy())
+    if (this.mode === 'relay') {
+      socket.pause()
+      this.control = socket
+      return
+    }
     // device messages: clipboard ones are not used, app pages and icons go to the callback
     const parser = new DeviceMessageParser(
-      (message) => this.cb.onDeviceMessage?.(message),
+      (message) => this.onDeviceMessage(message),
       (reason) => console.warn(`[scrcpy ${this.serial}] control socket: ${reason}`)
     )
     socket.on('data', (chunk: Buffer) => parser.push(chunk))
@@ -337,8 +415,36 @@ export class StreamSession {
     this.control = socket
   }
 
+  private onDeviceMessage(message: DeviceMessage): void {
+    if (message.type === 'time') {
+      const t2 = wallUs()
+      const mid = (message.clientSendUs + t2) / 2n
+      const offsetUs = Number(message.deviceTimeUs - mid)
+      this.cb.onClockOffset?.(offsetUs)
+      return
+    }
+    this.cb.onDeviceMessage?.(message)
+  }
+
+  private startClockSync(): void {
+    this.stopClockSync()
+    const ping = (): void => {
+      if (!this.control || this.control.destroyed) return
+      this.sendControl(getTimeMessage(wallUs()))
+    }
+    ping()
+    this.clockTimer = setInterval(ping, CLOCK_PING_INTERVAL_MS)
+  }
+
+  private stopClockSync(): void {
+    if (this.clockTimer) {
+      clearInterval(this.clockTimer)
+      this.clockTimer = null
+    }
+  }
+
   private onVideoData(chunk: Buffer): void {
     this.bytesIn += chunk.length
-    this.demuxer.push(chunk)
+    this.demuxer?.push(chunk)
   }
 }

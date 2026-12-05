@@ -45,6 +45,9 @@ import { DeviceManager } from './devices'
 import { listDeviceEncoders } from './scrcpy/encoders'
 import { jsrunnerFile, nativeLibsDir } from './scrcpy/binary'
 import { StreamManager } from './scrcpy/manager'
+import { CompanionServer } from './companion/server'
+import { getCompanionConfig, initCompanionConfig, setCompanionConfig } from './companion/config'
+import QRCode from 'qrcode'
 import { startStatsSampler } from './system'
 import { demoTasks } from './tasks/demo'
 import { registerTaskIpc } from './tasks/ipc'
@@ -70,6 +73,15 @@ const STOP_GRACE_MS = 8000
 /** how long scheduled tasks wait for the first device list before they go on without it */
 const DEVICE_LIST_WAIT_MS = 15_000
 const streams = new StreamManager()
+const companion = new CompanionServer({
+  acquireRelay: (serial) => streams.acquireRelay(serial),
+  releaseRelay: (serial) => streams.releaseRelay(serial),
+  hasRelay: (serial) => streams.hasRelay(serial),
+  // Phone companion input mirrors through the same group-sync path as Desktop popouts.
+  mirrorControl: (serial, event) => {
+    streams.send([{ serial, profile: 'full' }], event, true)
+  }
+})
 const terminals = new TerminalManager({
   openStream: (serial, service) => openDeviceStream(serial, service),
   devices: () => devices.list()
@@ -88,6 +100,15 @@ const engineRuns = new DeviceRuns()
 let mainWindow: BrowserWindow | null = null
 const popouts = new Map<string, BrowserWindow>()
 const pages = new Map<AppPage, BrowserWindow>()
+
+companion.setOnRelayChange((activeSerials) => {
+  broadcast(IPC.companionRelayChanged, { activeSerials })
+  // Phone owns the device — close any Desktop pop-out that was watching it.
+  for (const serial of activeSerials) {
+    const win = popouts.get(serial)
+    if (win && !win.isDestroyed()) win.close()
+  }
+})
 /** true once before-quit has started cleaning up; close handlers must not hide to tray then */
 let quitting = false
 /** avoids stacking close-to-tray message boxes if the user clicks the close button again */
@@ -222,13 +243,17 @@ function createMainWindow(): void {
 }
 
 function openPopout(serial: string): void {
+  // Exclusive phone companion session — Desktop must not open a control window.
+  if (companion.isActive(serial)) return
   const existing = popouts.get(serial)
   if (existing && !existing.isDestroyed()) {
     existing.focus()
     return
   }
+  // minHeight stays low until the first frame locks the real aspect; a square floor
+  // (e.g. 240×240) lets landscape windows go too short and show side letterboxing.
   const win = createWindow(
-    { width: 420, height: 800, minWidth: 240, minHeight: 240, title: serial },
+    { width: 420, height: 800, minWidth: 240, minHeight: 120, title: serial },
     `/popout/${encodeURIComponent(serial)}`
   )
   popouts.set(serial, win)
@@ -326,6 +351,30 @@ function registerIpc(): void {
     streams.setGroupSync(Boolean(enabled), Array.isArray(serials) ? serials.map(String) : [])
   )
 
+  ipcMain.handle(IPC.companionCreateInvite, async (_e, serial: string) => {
+    const id = String(serial || '')
+    const device = devices.list().find((item) => item.serial === id)
+    if (!device || device.state !== 'online') throw new Error(tr('studio.title.needDevice'))
+    const { payload, expiresAt } = companion.createInvite(id, {
+      model: device.model,
+      name: device.model
+    })
+    const qrDataUrl = await QRCode.toDataURL(JSON.stringify(payload), {
+      margin: 1,
+      width: 280,
+      errorCorrectionLevel: 'M'
+    })
+    return { payload, qrDataUrl, expiresAt }
+  })
+  ipcMain.handle(IPC.companionStatus, () => companion.status())
+  ipcMain.handle(IPC.companionReclaim, (_e, serial: string) => companion.reclaim(String(serial || '')))
+  ipcMain.handle(IPC.companionGetConfig, () => getCompanionConfig())
+  ipcMain.handle(IPC.companionSetConfig, async (_e, next: { enabled?: boolean; port?: number; hostOverride?: string }) => {
+    const cfg = setCompanionConfig(next ?? {})
+    await companion.restart()
+    return cfg
+  })
+
   ipcMain.handle(IPC.scriptsWorkspace, () => scripts.getRoot())
   ipcMain.handle(IPC.scriptsPickWorkspace, async (e) => {
     const picked = await showOpen(e.sender, {
@@ -350,6 +399,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.scriptsArgsSpec, (_e, project: string) => scripts.readArgsSpec(String(project)))
   ipcMain.handle(IPC.scriptsRead, (_e, project: string, file: string) =>
     scripts.readFile(String(project), String(file))
+  )
+  ipcMain.handle(IPC.scriptsReadImage, (_e, project: string, file: string) =>
+    scripts.readImage(String(project), String(file))
   )
   ipcMain.handle(IPC.scriptsWrite, (_e, project: string, file: string, content: string) =>
     scripts.writeFile(String(project), String(file), String(content))
@@ -381,7 +433,12 @@ function registerIpc(): void {
     const picked = await showOpen(e.sender, {
       title: tr('dialog.importFiles'),
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: tr('dialog.scriptFiles'), extensions: ['js', 'json', 'yaml', 'yml', 'txt'] }]
+      filters: [
+        {
+          name: tr('dialog.scriptFiles'),
+          extensions: ['js', 'json', 'yaml', 'yml', 'txt', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']
+        }
+      ]
     })
     return picked.length ? scripts.importFiles(String(project), picked) : null
   })
@@ -470,11 +527,17 @@ function registerIpc(): void {
     const win = BrowserWindow.fromWebContents(e.sender)
     if (!win) return
     win.setAspectRatio(r, { width: 0, height: extra })
-    // a fixed minimum height would fight the locked ratio (e.g. landscape devices), so derive it from the ratio
+    // Keep the min size on the picture's aspect. macOS titled windows often won't
+    // shrink to a 240px content width (traffic lights + title), so the height floor
+    // must be derived from a width the OS can actually reach — otherwise the window
+    // stays too wide for its height and the renderer letterboxes with side bars.
     const [w, h] = win.getSize()
     const [cw, ch] = win.getContentSize()
-    const minContentWidth = 240
-    win.setMinimumSize(minContentWidth + (w - cw), Math.round(minContentWidth / r) + extra + (h - ch))
+    const frameW = w - cw
+    const frameH = h - ch
+    const minContentWidth = process.platform === 'darwin' ? 360 : 240
+    const minContentHeight = Math.round(minContentWidth / r) + extra
+    win.setMinimumSize(minContentWidth + frameW, minContentHeight + frameH)
   })
   ipcMain.handle(
     IPC.dialogPickFile,
@@ -532,6 +595,8 @@ app.whenReady().then(() => {
   registerIpc()
   registerTaskIpc(tasks, broadcast)
   initUpdater(broadcast)
+  initCompanionConfig()
+  void companion.start().catch((err) => console.error('[companion] failed to start', err))
   tasks.start()
   devices.on('changed', (list) => broadcast(IPC.devicesChanged, list))
   // scheduled tasks wait for the first device list; if adb never answers, go on without it after a while
@@ -555,6 +620,7 @@ app.whenReady().then(() => {
     stopSampler()
     devices.stop()
     streams.stopAll()
+    void companion.stop()
     terminals.closeAll()
     tasks.shutdown()
     // a stopped run kills its engine on the device and removes its folder; let that finish before exiting,

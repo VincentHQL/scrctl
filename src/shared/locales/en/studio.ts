@@ -13,6 +13,9 @@ const studio: typeof zhCN = {
   studio: {
     openFromLeft: 'Open a file from the left',
     plainText: 'Plain text',
+    imagePreview: 'Image',
+    imageSize: '{w} × {h}',
+    imageHint: 'Read-only preview of a template image',
     noFileOpen: 'No file open',
     closeUnsavedTitle: 'Close unsaved file',
     closeUnsavedMessage: '{name} has unsaved changes that will be lost.',
