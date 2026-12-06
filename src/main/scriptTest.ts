@@ -50,6 +50,7 @@ export async function runScriptTest(
     schedule: { kind: 'manual', enabled: false },
     timeoutSeconds: 0,
     retries: 0,
+    nextTaskId: '',
     createdAt: new Date().toISOString()
   }
   try {
