@@ -1,6 +1,6 @@
-import { tr } from '../../shared/i18n.ts'
-import { formatAt } from '../../shared/schedule.ts'
-import type { TaskInput } from '../../shared/types.ts'
+import { tr } from '@shared/i18n'
+import { formatAt } from '@shared/schedule'
+import type { TaskInput } from '@shared/types'
 
 const SAMPLE_PROJECT = 'SCR-DOUYIN-082'
 

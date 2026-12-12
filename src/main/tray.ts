@@ -2,13 +2,13 @@ import { app, Menu, Tray, nativeImage } from 'electron'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { onMainLocaleChange } from './i18n'
-import { tr } from '../shared/i18n.ts'
+import { tr } from '@shared/i18n'
 import {
   DEFAULT_TRAY_PREFS,
   parseTrayPrefs,
   type CloseAction,
   type TrayPrefs
-} from '../shared/tray.ts'
+} from '@shared/tray'
 
 export type { CloseAction, TrayPrefs }
 

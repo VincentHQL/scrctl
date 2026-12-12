@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import GroupItem from './GroupItem.vue'
+import GroupItem from '@/components/GroupItem.vue'
 import { useDevicesStore } from '@/stores/devices'
 import { useFiltersStore } from '@/stores/filters'
 import { useGroupsStore } from '@/stores/groups'

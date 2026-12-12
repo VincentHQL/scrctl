@@ -6,13 +6,14 @@ directories:
   output: dist
   buildResources: build
 
-# 主进程只依赖 electron,渲染进程依赖已被 vite 打进 out/,运行时不需要 node_modules
+# electron-vite 只把 dependencies 留成运行时 require。渲染进程的包和 qrcode 在 devDependencies 里,
+# 构建时打进 out/(qrcode 被主进程和添加设备对话框用到)。dependencies 目前只剩 electron-updater,
+# 由下面的 node_modules 收集打进安装包。不要再加 !node_modules/**,否则 updater 也会丢。
 files:
   - out/**
   - package.json
   # tray (and any runtime) icon; buildResources alone only feeds the OS app icon at pack time
   - build/icon.png
-  - '!node_modules/**'
 
 # scrcpy-server 通过 process.resourcesPath 读取(见 src/main/scrcpy/session.ts)
 # jsrunner 是设备端脚本引擎(dex jar),由 npm run build:jsrunner 生成,见 src/main/tasks/jsRunner.ts

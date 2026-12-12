@@ -2,8 +2,8 @@
 import * as monaco from 'monaco-editor'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { Proposal } from './ai/aiTools'
-import { applyTheme, editorOptions, languageOf, THEME_NAME } from './monacoSetup'
+import type { Proposal } from '@/components/studio/ai/aiTools'
+import { applyTheme, editorOptions, languageOf, THEME_NAME } from '@/components/studio/monacoSetup'
 
 const props = defineProps<{ proposal: Extract<Proposal, { kind: 'write' }> }>()
 const emit = defineEmits<{ accept: []; reject: [] }>()

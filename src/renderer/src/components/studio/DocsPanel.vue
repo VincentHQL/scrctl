@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import apiEn from './docs/jsrunner-api-en.md?raw'
-import apiZh from './docs/jsrunner-api-zh-CN.md?raw'
-import { apiSections } from './ai/apiDoc'
-import { renderDocsMarkdown, sectionId } from './ai/docsMarkdown'
+import apiEn from '@/components/studio/docs/jsrunner-api-en.md?raw'
+import apiZh from '@/components/studio/docs/jsrunner-api-zh-CN.md?raw'
+import { apiSections } from '@/components/studio/ai/apiDoc'
+import { renderDocsMarkdown, sectionId } from '@/components/studio/ai/docsMarkdown'
 
 type DocsLang = 'en' | 'zh-CN'
 

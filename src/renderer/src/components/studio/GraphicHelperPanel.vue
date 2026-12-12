@@ -10,7 +10,7 @@ import {
   type GraphicCodeMode,
   type GraphicPoint,
   type GraphicRegion
-} from './graphicCode'
+} from '@/components/studio/graphicCode'
 
 const { t } = useI18n()
 const scripts = useScriptsStore()

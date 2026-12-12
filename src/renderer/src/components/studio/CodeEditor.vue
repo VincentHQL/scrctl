@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import * as monaco from 'monaco-editor'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { applyTheme, editorOptions, languageOf, readProblems, THEME_NAME } from './monacoSetup'
+import { applyTheme, editorOptions, languageOf, readProblems, THEME_NAME } from '@/components/studio/monacoSetup'
 import type { ScriptProblem } from '@/stores/scripts'
 
 const props = defineProps<{

@@ -1,8 +1,8 @@
 import { BrowserWindow, ipcMain, net, safeStorage } from 'electron'
 import { AiStore, chatCompletion, testConnection, type KeyCrypto } from './ai'
-import { tr } from '../shared/i18n.ts'
-import { IPC } from '../shared/ipc'
-import { normalizeAiConfig, type AiChatRequest, type AiConfigInput, type AiMessage, type AiToolSpec } from '../shared/ai'
+import { tr } from '@shared/i18n'
+import { IPC } from '@shared/ipc'
+import { normalizeAiConfig, type AiChatRequest, type AiConfigInput, type AiMessage, type AiToolSpec } from '@shared/ai'
 
 const MAX_MESSAGES = 400
 const MAX_REQUEST_CHARS = 4_000_000

@@ -1,8 +1,8 @@
 import { normalizeStreamSettings, pickStreamSettings, type StreamSettings } from '@shared/stream'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { useSettingsStore } from './settings'
-import { loadJson, saveJson } from './storage'
+import { useSettingsStore } from '@/stores/settings'
+import { loadJson, saveJson } from '@/stores/storage'
 
 const KEY = 'scrctl.deviceStream'
 

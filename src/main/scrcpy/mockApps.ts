@@ -1,4 +1,4 @@
-import type { AppListPage, AppPageRequest, DeviceApp } from '../../shared/types'
+import type { AppListPage, AppPageRequest, DeviceApp } from '@shared/types'
 
 /** Demo apps for `SCRCTL_MOCK=1`: enough of them to need several pages. */
 const NAMES = [

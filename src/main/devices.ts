@@ -1,15 +1,15 @@
 import { EventEmitter } from 'node:events'
 import net from 'node:net'
-import type {
-  AdbStatus,
-  ConnectionType,
-  ConnectResult,
-  DeviceInfo,
-  DeviceState,
-  DiscoveredService,
-  ProbeResult
-} from '../shared/types'
-import { MAX_CONCURRENT_ADB_JOBS } from '../shared/types'
+import {
+  MAX_CONCURRENT_ADB_JOBS,
+  type AdbStatus,
+  type ConnectionType,
+  type ConnectResult,
+  type DeviceInfo,
+  type DeviceState,
+  type DiscoveredService,
+  type ProbeResult
+} from '@shared/types'
 import { adbServer, adbServerReachable, runAdb, runAdbShell, trackDevices, type AdbListEntry } from './adb'
 import { reconnectWifi } from './batch'
 import { TaskQueue } from './queue'

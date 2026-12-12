@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { getLocale, LOCALES, localeFromTag, setLocale, type Locale } from '../shared/i18n.ts'
+import { getLocale, LOCALES, localeFromTag, setLocale, type Locale } from '@shared/i18n'
 
 /**
  * The language of the main process: dialogs, window titles, task and script messages. The language setting

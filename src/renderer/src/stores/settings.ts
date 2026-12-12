@@ -3,7 +3,7 @@ import { isLanguagePreference, type LanguagePreference } from '@shared/i18n'
 import { DEFAULT_STREAM_SETTINGS, normalizeStreamSettings } from '@shared/stream'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { loadJson, saveJson } from './storage'
+import { loadJson, saveJson } from '@/stores/storage'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
 export type UiFont = 'default' | 'system'

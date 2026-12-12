@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { inlineParts, isApplicable, splitBlocks } from './ai/markdown'
+import { inlineParts, isApplicable, splitBlocks } from '@/components/studio/ai/markdown'
 import { useAssistantStore, type ToolItem } from '@/stores/assistant'
 import { useScriptsStore } from '@/stores/scripts'
 

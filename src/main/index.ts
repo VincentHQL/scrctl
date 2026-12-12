@@ -15,9 +15,9 @@ import {
   setTrayPrefs
 } from './tray'
 import { readWorkspace, validateWorkspace, writeWorkspace } from './workspace'
-import { tr } from '../shared/i18n.ts'
-import { IPC } from '../shared/ipc'
-import type { StreamOptions } from '../shared/stream'
+import { tr } from '@shared/i18n'
+import { IPC } from '@shared/ipc'
+import type { StreamOptions } from '@shared/stream'
 import type {
   AppPage,
   AppPageRequest,
@@ -25,7 +25,7 @@ import type {
   ControlEvent,
   StreamProfile,
   TaskLogLevel
-} from '../shared/types'
+} from '@shared/types'
 import {
   adbInfo,
   captureScreenshot,
@@ -39,7 +39,7 @@ import {
   spawnAdb,
   testAdbServer
 } from './adb'
-import { parseAdbConfig } from '../shared/adb'
+import { parseAdbConfig } from '@shared/adb'
 import { runBatch } from './batch'
 import { DeviceManager } from './devices'
 import { listDeviceEncoders } from './scrcpy/encoders'

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'electron'
-import { IPC } from '../shared/ipc'
-import type { ScrctlApi, Unsubscribe } from '../shared/api'
+import { IPC } from '@shared/ipc'
+import type { ScrctlApi, Unsubscribe } from '@shared/api'
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): Unsubscribe {
   const listener = (_event: IpcRendererEvent, payload: T): void => cb(payload)

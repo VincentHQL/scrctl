@@ -1,8 +1,8 @@
 import { app, BrowserWindow, dialog, shell } from 'electron'
 import { autoUpdater, type UpdateInfo } from 'electron-updater'
-import { tr } from '../shared/i18n.ts'
-import { IPC } from '../shared/ipc'
-import { emptyUpdateStatus, type UpdateStatus } from '../shared/update'
+import { tr } from '@shared/i18n'
+import { IPC } from '@shared/ipc'
+import { emptyUpdateStatus, type UpdateStatus } from '@shared/update'
 
 const RELEASES_URL = 'https://github.com/VincentHQL/scrctl/releases'
 /** Wait after ready so startup work settles before the network check. */

@@ -1,8 +1,8 @@
 import type { ChildProcess } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import net from 'node:net'
-import { sanitizeStreamOptions, serverArgs, type StreamOptions } from '../../shared/stream'
-import type { ControlEvent, PacketKind, StreamProfile } from '../../shared/types'
+import { sanitizeStreamOptions, serverArgs, type StreamOptions } from '@shared/stream'
+import type { ControlEvent, PacketKind, StreamProfile } from '@shared/types'
 import { adbServer, openDeviceStream, runAdb, spawnAdb } from '../adb'
 import {
   KEYCODES,

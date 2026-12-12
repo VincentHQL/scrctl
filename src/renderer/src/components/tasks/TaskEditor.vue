@@ -5,7 +5,7 @@ import { buildArgFields, EMPTY_ARGS_SPEC, parseArgsText, undeclaredKeys, type Ar
 import { formatAt, upcomingRuns } from '@shared/schedule'
 import type { ScriptNode, ScriptProject, TaskDeviceArgs, TaskInput, TaskSchedule, TaskScheduleKind } from '@shared/types'
 import { whenText } from '@/services/taskFormat'
-import ArgsForm from './ArgsForm.vue'
+import ArgsForm from '@/components/tasks/ArgsForm.vue'
 import { useDevicesStore } from '@/stores/devices'
 import { useTasksStore } from '@/stores/tasks'
 import { useUiStore } from '@/stores/ui'

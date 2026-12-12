@@ -6,7 +6,7 @@
  * types reset the buffer; the raw pipe is unaffected (this parser is side-channel only).
  */
 
-import type { ControlEvent } from '../../shared/types'
+import type { ControlEvent } from '@shared/types'
 
 const TYPE_INJECT_KEYCODE = 0
 const TYPE_INJECT_TEXT = 1

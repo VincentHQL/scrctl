@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve } from 'node:path'
-import { tr } from '../shared/i18n.ts'
+import { tr } from '@shared/i18n'
 
 /**
  * The script library workspace: the folder whose first-level sub folders (those holding a `project.json`)

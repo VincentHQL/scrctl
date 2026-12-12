@@ -1,4 +1,4 @@
-import type { PacketKind } from '../../shared/types'
+import type { PacketKind } from '@shared/types'
 
 const DEVICE_NAME_LENGTH = 64
 const CODEC_ID_LENGTH = 4

@@ -1,6 +1,6 @@
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { DeviceApp } from '@shared/types'
-import { appendPage, firstPageRequest, hasMore, nextPageRequest } from './appPaging'
+import { appendPage, firstPageRequest, hasMore, nextPageRequest } from '@/services/appPaging'
 
 const SEARCH_DEBOUNCE_MS = 250
 

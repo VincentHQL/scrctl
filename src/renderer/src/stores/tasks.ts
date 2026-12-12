@@ -11,10 +11,10 @@ import {
 } from '@shared/types'
 import { t, tn } from '@/i18n'
 import { isToday } from '@/services/taskFormat'
-import { useDevicesStore } from './devices'
-import { scriptError } from './scripts'
-import { loadJson, saveJson } from './storage'
-import { useUiStore } from './ui'
+import { useDevicesStore } from '@/stores/devices'
+import { scriptError } from '@/stores/scripts'
+import { loadJson, saveJson } from '@/stores/storage'
+import { useUiStore } from '@/stores/ui'
 
 /** sizes of the resizable areas of the tasks window, in CSS pixels */
 export interface TasksLayout {

@@ -2,9 +2,9 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { DeviceInfo } from '@shared/types'
 import type { DeviceView } from '@/types'
-import { loadJson, saveJson } from './storage'
-import { mockDevices } from './mock'
-import { useGroupsStore } from './groups'
+import { loadJson, saveJson } from '@/stores/storage'
+import { mockDevices } from '@/stores/mock'
+import { useGroupsStore } from '@/stores/groups'
 
 /** the serial of a device connected with `adb connect`: ip:port */
 const WIFI_SERIAL_RE = /^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$/

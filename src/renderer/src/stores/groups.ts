@@ -1,9 +1,9 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { DeviceView, Group } from '@/types'
-import { loadJson, saveJson } from './storage'
-import { mockAssignments, mockGroups } from './mock'
-import { useDevicesStore } from './devices'
+import { loadJson, saveJson } from '@/stores/storage'
+import { mockAssignments, mockGroups } from '@/stores/mock'
+import { useDevicesStore } from '@/stores/devices'
 
 const GROUPS_KEY = 'scrctl.groups'
 const ASSIGN_KEY = 'scrctl.groupAssignments'

@@ -1,5 +1,5 @@
-import { tr } from '../../shared/i18n.ts'
-import { parseVideoEncoders, type EncoderReport } from '../../shared/encoders'
+import { tr } from '@shared/i18n'
+import { parseVideoEncoders, type EncoderReport } from '@shared/encoders'
 import { runAdb } from '../adb'
 import { SERVER_VERSION, serverFile } from './binary'
 

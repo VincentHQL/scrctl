@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import type { ScriptImportResult } from '@shared/types'
-import FileTree from './FileTree.vue'
+import FileTree from '@/components/studio/FileTree.vue'
 import { tn } from '@/i18n'
 import { useScriptsStore, scriptError } from '@/stores/scripts'
 import { useUiStore } from '@/stores/ui'

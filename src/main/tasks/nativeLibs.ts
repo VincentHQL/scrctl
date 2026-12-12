@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { tr } from '../../shared/i18n.ts'
-import type { TaskLogLevel } from '../../shared/types'
+import { tr } from '@shared/i18n'
+import type { TaskLogLevel } from '@shared/types'
 
 /** one file of a library group, `src` is relative to the resources/jsrunner-native directory */
 export interface NativeFile {

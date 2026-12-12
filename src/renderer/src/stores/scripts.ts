@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import type { ScriptImportResult, ScriptNode, ScriptProject } from '@shared/types'
 import { t, tn } from '@/i18n'
 import { useUiStore } from '@/stores/ui'
-import { loadJson, saveJson } from './storage'
+import { loadJson, saveJson } from '@/stores/storage'
 
 /** sizes of the resizable studio panels, in CSS pixels */
 export interface StudioLayout {

@@ -1,5 +1,5 @@
-import { tr } from '../shared/i18n.ts'
-import type { TaskDef, TaskLogLevel } from '../shared/types'
+import { tr } from '@shared/i18n'
+import type { TaskDef, TaskLogLevel } from '@shared/types'
 import { DeviceRuns } from './tasks/deviceRuns.ts'
 import type { TaskRunner } from './tasks/runner.ts'
 import { argsForDevice, isSafeEntry } from './tasks/validate.ts'

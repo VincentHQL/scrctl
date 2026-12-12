@@ -1,5 +1,5 @@
-import apiMarkdown from './jsrunner-api.md?raw'
-import { readApiDoc } from './apiDoc'
+import apiMarkdown from '@/components/studio/ai/jsrunner-api.md?raw'
+import { readApiDoc } from '@/components/studio/ai/apiDoc'
 
 /** The sections of the API reference that are always part of the instructions; the rest is read on demand. */
 const ALWAYS = ['overview', 'project', 'writing guidelines']

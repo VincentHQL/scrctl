@@ -1,6 +1,6 @@
-import { tr } from '../../shared/i18n.ts'
-import { validateSchedule } from '../../shared/schedule.ts'
-import type { TaskDef, TaskDeviceArgs, TaskInput, TaskSchedule, TaskTarget } from '../../shared/types'
+import { tr } from '@shared/i18n'
+import { validateSchedule } from '@shared/schedule'
+import type { TaskDef, TaskDeviceArgs, TaskInput, TaskSchedule, TaskTarget } from '@shared/types'
 
 const PROJECT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/
 export const MAX_ARGS_BYTES = 16 * 1024

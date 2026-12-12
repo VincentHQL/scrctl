@@ -8,7 +8,7 @@ import { useDevicesStore } from '@/stores/devices'
 import { useTasksStore } from '@/stores/tasks'
 import { useUiStore } from '@/stores/ui'
 import SplitHandle from '@/components/studio/SplitHandle.vue'
-import LogPanel from './LogPanel.vue'
+import LogPanel from '@/components/tasks/LogPanel.vue'
 
 const props = defineProps<{ task: TaskView }>()
 

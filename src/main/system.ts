@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import os from 'node:os'
-import type { SystemStats } from '../shared/types'
+import type { SystemStats } from '@shared/types'
 
 function cpuTimes(): { idle: number; total: number } {
   let idle = 0

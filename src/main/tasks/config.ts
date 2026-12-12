@@ -5,7 +5,7 @@ import {
   TASK_CONCURRENCY_RANGE,
   type TaskConfig,
   type TaskConfigResult
-} from '../../shared/types.ts'
+} from '@shared/types'
 
 // The task engine settings. They live in the main process, next to the task state, and are saved to a
 // small JSON file so that they survive a restart.

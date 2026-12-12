@@ -1,4 +1,4 @@
-import { H264Decoder } from './h264'
+import { H264Decoder } from '@/services/h264'
 
 /**
  * Decode benchmark for the wall: how many concurrent WebCodecs H.264 decoders can the renderer

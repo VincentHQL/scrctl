@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { tr } from '../shared/i18n.ts'
+import { tr } from '@shared/i18n'
 import {
   isHttpUrl,
   normalizeAiConfig,
@@ -13,7 +13,7 @@ import {
   type AiTestResult,
   type AiToolCall,
   type AiToolSpec
-} from '../shared/ai.ts'
+} from '@shared/ai'
 
 /** The model client of the script assistant: an OpenAI compatible chat API, streamed, with tool calls. */
 

@@ -1,9 +1,9 @@
 import { constants } from 'node:fs'
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
-import type { ArgsSpec } from '../shared/argsForm.ts'
-import { tr } from '../shared/i18n.ts'
-import type { ScriptImportResult, ScriptNode, ScriptProject } from '../shared/types'
+import type { ArgsSpec } from '@shared/argsForm'
+import { tr } from '@shared/i18n'
+import type { ScriptImportResult, ScriptNode, ScriptProject } from '@shared/types'
 
 /** Text files the editor is allowed to create and save. */
 export const SCRIPT_EXTENSIONS = new Set(['.js', '.json', '.yaml', '.yml', '.txt'])

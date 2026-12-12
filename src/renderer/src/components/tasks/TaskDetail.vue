@@ -5,9 +5,9 @@ import { scheduleText } from '@shared/schedule'
 import { whenText } from '@/services/taskFormat'
 import { useTasksStore } from '@/stores/tasks'
 import { useUiStore } from '@/stores/ui'
-import ConfigPanel from './ConfigPanel.vue'
-import HistoryPanel from './HistoryPanel.vue'
-import RunsPanel from './RunsPanel.vue'
+import ConfigPanel from '@/components/tasks/ConfigPanel.vue'
+import HistoryPanel from '@/components/tasks/HistoryPanel.vue'
+import RunsPanel from '@/components/tasks/RunsPanel.vue'
 
 const props = defineProps<{ taskId: string | null }>()
 const emit = defineEmits<{ edit: [id: string]; create: []; duplicated: [id: string] }>()

@@ -1,7 +1,7 @@
 import type net from 'node:net'
 import { StringDecoder } from 'node:string_decoder'
-import { tr } from '../shared/i18n.ts'
-import type { DeviceInfo } from '../shared/types'
+import { tr } from '@shared/i18n'
+import type { DeviceInfo } from '@shared/types'
 import { encodePacket, SHELL_ID, SHELL_SERVICE, ShellPacketParser, windowSizePacket } from './shellProtocol.ts'
 
 export interface TerminalSink {

@@ -1,9 +1,9 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import type { DeviceView, GroupSelection, StatusFilter, ViewMode } from '@/types'
-import { useDevicesStore } from './devices'
-import { useGroupsStore } from './groups'
-import { loadJson, saveJson } from './storage'
+import { useDevicesStore } from '@/stores/devices'
+import { useGroupsStore } from '@/stores/groups'
+import { loadJson, saveJson } from '@/stores/storage'
 
 const VIEW_KEY = 'scrctl.viewMode'
 

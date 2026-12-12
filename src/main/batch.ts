@@ -4,7 +4,7 @@ import {
   type BatchProgress,
   type BatchRequest,
   type BatchResult
-} from '../shared/types'
+} from '@shared/types'
 import { runAdb, runAdbShell, type AdbResult } from './adb'
 import { TaskQueue } from './queue'
 

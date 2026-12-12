@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
-import { useSelectionStore } from './selection'
+import { useSelectionStore } from '@/stores/selection'
 
 /**
  * Screen sync (group control): while on, input on the device being operated is replayed on

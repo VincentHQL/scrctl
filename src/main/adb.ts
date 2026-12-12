@@ -15,9 +15,9 @@ import {
   type AdbServer,
   type AdbSource,
   type AdbTestResult
-} from '../shared/adb'
+} from '@shared/adb'
 
-export type { AdbSource } from '../shared/adb'
+export type { AdbSource } from '@shared/adb'
 
 let adbPath: string | null = null
 let adbSource: AdbSource = 'fallback'

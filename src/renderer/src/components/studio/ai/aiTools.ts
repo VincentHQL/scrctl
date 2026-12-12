@@ -1,7 +1,7 @@
 import type { ScriptNode } from '@shared/types'
 import { scriptError, type useScriptsStore } from '@/stores/scripts'
-import apiMarkdown from './jsrunner-api.md?raw'
-import { readApiDoc } from './apiDoc'
+import apiMarkdown from '@/components/studio/ai/jsrunner-api.md?raw'
+import { readApiDoc } from '@/components/studio/ai/apiDoc'
 import {
   applyEdit,
   checkPath,
@@ -12,7 +12,7 @@ import {
   searchLines,
   sliceLines,
   truncateText
-} from './editOps'
+} from '@/components/studio/ai/editOps'
 
 type ScriptsStore = ReturnType<typeof useScriptsStore>
 

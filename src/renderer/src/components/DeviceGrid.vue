@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import DeviceTile from './DeviceTile.vue'
+import DeviceTile from '@/components/DeviceTile.vue'
 import { runBatchAction } from '@/services/actions'
 import { useCompanionStore } from '@/stores/companion'
 import { useFiltersStore } from '@/stores/filters'

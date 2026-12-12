@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { TaskDef, TaskGroupInfo, TaskHistoryEntry } from '../../shared/types'
+import type { TaskDef, TaskGroupInfo, TaskHistoryEntry } from '@shared/types'
 
 export interface PersistedTaskState {
   version: 1

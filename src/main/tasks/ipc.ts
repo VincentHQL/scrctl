@@ -1,8 +1,8 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { writeFile } from 'node:fs/promises'
-import { tr } from '../../shared/i18n.ts'
-import { IPC } from '../../shared/ipc'
-import type { TaskGroupInfo, TaskInput } from '../../shared/types'
+import { tr } from '@shared/i18n'
+import { IPC } from '@shared/ipc'
+import type { TaskGroupInfo, TaskInput } from '@shared/types'
 import { getTaskConfig, setTaskConfig } from './config'
 import type { TaskManager } from './manager'
 

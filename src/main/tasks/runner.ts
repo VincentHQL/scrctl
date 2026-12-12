@@ -1,5 +1,5 @@
-import { tr } from '../../shared/i18n.ts'
-import type { TaskDef, TaskLogLevel, TaskRunnerInfo } from '../../shared/types'
+import { tr } from '@shared/i18n'
+import type { TaskDef, TaskLogLevel, TaskRunnerInfo } from '@shared/types'
 
 /** What a runner gets for one task on one device. */
 export interface TaskRunContext {

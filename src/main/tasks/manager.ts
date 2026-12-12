@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { tr } from '../../shared/i18n.ts'
-import { isDue, nextRunAt } from '../../shared/schedule.ts'
+import { tr } from '@shared/i18n'
+import { isDue, nextRunAt } from '@shared/schedule'
 import {
   isTaskRunActive,
   MAX_CONCURRENT_TASK_RUNS,
@@ -20,7 +20,7 @@ import {
   type TaskStartResult,
   type TaskTarget,
   type TaskTrigger
-} from '../../shared/types.ts'
+} from '@shared/types'
 import { TaskQueue } from '../queue.ts'
 import { DeviceRuns } from './deviceRuns.ts'
 import type { TaskRunContext, TaskRunner, TaskRunOutcome } from './runner.ts'

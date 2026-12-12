@@ -1,6 +1,6 @@
 import type { WebContents } from 'electron'
-import { IPC } from '../../shared/ipc'
-import type { StreamOptions } from '../../shared/stream'
+import { IPC } from '@shared/ipc'
+import type { StreamOptions } from '@shared/stream'
 import {
   MAX_APP_PAGE,
   MAX_APP_QUERY,
@@ -12,7 +12,7 @@ import {
   type StreamEvent,
   type StreamPacket,
   type StreamProfile
-} from '../../shared/types'
+} from '@shared/types'
 import { TaskQueue } from '../queue'
 import { StreamSession, type RelaySockets } from './session'
 import type { DeviceMessage } from './deviceMessages'

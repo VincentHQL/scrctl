@@ -11,8 +11,8 @@ import {
   type CompanionHello,
   type CompanionInvitePayload,
   type CompanionRole
-} from '../../shared/companion'
-import type { ControlEvent } from '../../shared/types'
+} from '@shared/companion'
+import type { ControlEvent } from '@shared/types'
 import { ControlInjectParser } from '../scrcpy/controlParse'
 import type { RelaySockets } from '../scrcpy/session'
 import { getCompanionConfig } from './config'
